@@ -14,7 +14,7 @@
   <div id="welcomeMode" class="welcome-screen">
     <div class="welcome-container">
       <section class="welcome-hero">
-        <div class="welcome-pill">🎄 MERRY CHRISTMAS & NEW YEAR LUCKY DRAW</div>
+        <div class="welcome-pill">✨ NEW YEAR LUCKY DRAW SYSTEM</div>
         <img id="welcomeLogo" class="welcome-logo hidden" src="" alt="Logo" />
         <h1 id="welcomeEventName" class="welcome-title">งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569</h1>
         <p id="welcomeOrgName" class="welcome-sub">ระบบสุ่มจับรางวัลสำหรับองค์กร รองรับจอโปรเจกเตอร์และรีโมทมือถือแบบเรียลไทม์</p>
@@ -284,6 +284,19 @@
           <h2 class="panel-title">ตั้งค่าระบบและรูปแบบงานปีใหม่</h2>
           <button class="btn btn-gold" onclick="saveSettings()">💾 บันทึกการตั้งค่า</button>
         </div>
+        <div class="manual-entry-card" style="flex-direction:column;align-items:stretch;">
+          <div>
+            <div class="manual-entry-title">🔑 รหัส PIN สำหรับรีโมทมือถือ</div>
+            <div class="manual-entry-desc">ตั้งรหัสเองได้ (4–20 ตัวอักษร) เมื่อตั้งแล้ว มือถือ/จอที่จะสั่งสุ่มต้องกรอก PIN ก่อน เว้นว่างแล้วกดบันทึกเพื่อปิดการใช้ PIN การเปลี่ยน PIN จะทำให้อุปกรณ์ที่กรอกไว้ก่อนหน้าต้องกรอกใหม่</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="remotePinSetting" class="input" type="text" maxlength="20" placeholder="เช่น 2027" style="max-width:220px;" />
+            <button class="btn btn-gold btn-sm" onclick="saveRemotePin()">💾 บันทึก PIN</button>
+            <button class="btn btn-outline btn-sm" onclick="generateRemotePin()">🎲 สุ่ม PIN 4 หลัก</button>
+            <button class="btn btn-outline btn-sm" onclick="clearRemotePin()">🔓 ปิดการใช้ PIN</button>
+          </div>
+          <div id="remotePinState" style="font-size:0.88rem;font-weight:700;"></div>
+        </div>
         <div class="manual-entry-card">
           <div>
             <div class="manual-entry-title">📖 คู่มือการใช้งานระบบ</div>
@@ -382,6 +395,7 @@
         <button class="btn btn-remote-ctrl btn-sm" onclick="openRemoteQrModal()">📱 กดสุ่มมือถือ (Remote)</button>
         <button id="presSoundBtn" class="btn btn-outline btn-sm" onclick="toggleSoundQuick()">🔊 เสียง: เปิด</button>
         <button class="btn btn-outline btn-sm" onclick="toggleFullscreen()">⛶ เต็มหน้าจอ</button>
+        <button class="btn btn-outline btn-sm" onclick="switchMode('admin')">⚙️ โหมดผู้ดูแล</button>
       </div>
     </header>
 
@@ -463,12 +477,29 @@
         <button id="btnSingleRedraw" class="btn btn-red btn-lg" onclick="openAbsentSelector()">🔄 ไม่อยู่ / จับใหม่</button>
         <button id="btnNextDraw" class="btn btn-gold btn-lg" onclick="nextDrawFromWinner()">🎲 สุ่มรางวัลถัดไป</button>
         <button class="btn btn-outline btn-lg" onclick="closeWinnerToPrizes()">🎁 กลับหน้ารายการรางวัล</button>
+        <button class="btn btn-outline btn-lg" onclick="closeWinnerToHistory()">🏆 ดูประวัติผู้ได้รับรางวัล</button>
         <button class="btn btn-outline btn-lg" onclick="closeWinnerToWelcome()">🏠 กลับหน้าแรก</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== MODALS ==================== -->
+  <!-- Phone-remote PIN Modal -->
+  <div id="pinModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:360px;text-align:center;">
+      <div class="modal-header">
+        <h3 class="modal-title">🔑 ใส่รหัส PIN รีโมท</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('pinModal')">✕</button>
+      </div>
+      <p style="color:var(--text-muted);font-size:0.9rem;margin-bottom:12px;">สอบถามรหัส PIN จากผู้ดูแลระบบ เพื่อสั่งสุ่มรางวัลจากอุปกรณ์นี้</p>
+      <input id="pinInput" class="input" type="password" inputmode="text" autocomplete="off" style="text-align:center;font-size:1.4rem;letter-spacing:4px;" onkeydown="if(event.key==='Enter')submitPin()" />
+      <div id="pinError" class="hidden" style="color:#dc2626;margin-top:8px;font-size:0.9rem;"></div>
+      <div style="display:flex;justify-content:center;gap:10px;margin-top:14px;">
+        <button class="btn btn-gold" onclick="submitPin()">ยืนยัน PIN</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Admin Login Modal -->
   <div id="loginModal" class="modal-backdrop hidden">
     <div class="modal-box" style="max-width:400px;">
@@ -581,6 +612,7 @@
             <li>กดปุ่ม <b>📱 รีโมทมือถือ</b> จะมี QR Code และลิงก์ปรากฏ</li>
             <li>ใช้มือถือสแกน QR (หรือกดปุ่ม <b>📷 สแกน QR</b>) แล้วเปิดลิงก์</li>
             <li>มือถือจะขึ้น "🟢 เชื่อมต่อจอหลักแล้ว" และปุ่ม START บนจอใหญ่จะปลดล็อก</li>
+            <li>ถ้าผู้ดูแลตั้ง <b>รหัส PIN</b> ไว้ (แท็บ "ตั้งค่าระบบ" → "🔑 รหัส PIN สำหรับรีโมทมือถือ") มือถือจะขึ้นกล่องให้กรอก PIN ก่อน จึงกดสุ่มได้ ดู PIN ปัจจุบันได้ในหน้าต่าง QR ของปุ่ม 📱 รีโมทมือถือ</li>
           </ol>
           <p class="manual-tip">💡 ถ้ารันระบบบนคอมพิวเตอร์ (127.0.0.1) มือถือจะเปิดลิงก์นี้ไม่ได้ ให้ใช้ Wi-Fi เดียวกันแล้วเข้าด้วย IP ของคอมพิวเตอร์ (เช่น http://192.168.1.20:8080) หรือนำระบบขึ้นออนไลน์ตาม README</p>
         </details>
@@ -907,6 +939,7 @@
         <input id="remoteShareUrl" class="input" type="text" readonly style="flex:1;font-size:0.85rem;" />
         <button type="button" class="btn btn-gold btn-sm" onclick="copyRemoteUrl()">📋 คัดลอก</button>
       </div>
+      <div id="remoteQrPinNote" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(255,215,0,0.12);"></div>
       <div style="font-size:0.8rem;color:var(--text-muted);">
         * เมื่อมือถือเปิดหน้านี้แล้ว หน้าจอโปรเจกเตอร์จะเปลี่ยนจาก "กำลังรอผู้สุ่ม..." เป็น "พร้อมสำหรับการสุ่มแล้ว" อัตโนมัติ
       </div>

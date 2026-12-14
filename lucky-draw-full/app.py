@@ -231,7 +231,33 @@ def get_all_settings(conn: sqlite3.Connection) -> dict:
             result[r["key"]] = json.loads(r["value"])
         except Exception:
             result[r["key"]] = r["value"]
+    result.pop("remote_pin", None)  # never expose the phone-remote PIN through /api/settings or backups
     return result
+
+
+def get_remote_pin() -> str:
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'remote_pin'").fetchone()
+        if not row:
+            return ""
+        try:
+            return str(json.loads(row["value"]) or "")
+        except Exception:
+            return str(row["value"] or "")
+    finally:
+        conn.close()
+
+
+def set_remote_pin(pin: str) -> None:
+    conn = get_db_connection()
+    try:
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('remote_pin', ?)",
+            (json.dumps(pin, ensure_ascii=False),),
+        )
+    finally:
+        conn.close()
 
 
 def save_resized_image(raw_bytes: bytes, category: str = "avatars", max_size: tuple = (600, 600)) -> str:
@@ -793,8 +819,18 @@ LOGIN_FAILS: dict[str, list] = {}
 AUTH_LOCK = threading.Lock()
 
 # These stay public even when a password is set (projector + phone remote need them)
-PUBLIC_WRITE_PREFIXES = ("/api/remote/", "/api/draw/", "/api/auth/")
+PUBLIC_WRITE_PREFIXES = ("/api/remote/", "/api/draw/", "/api/auth/", "/api/remote-auth/")
+# Actions that start/stop a draw. When a phone-remote PIN is set they need the PIN (or an admin login).
+OPERATOR_PREFIXES = (
+    "/api/remote/select-prize",
+    "/api/remote/start",
+    "/api/remote/close-winner",
+    "/api/draw/",
+)
+OP_COOKIE = "ld_op"
+OP_SESSIONS: dict[str, float] = {}
 PROTECTED_READ_PATHS = (
+    "/api/remote-pin",
     "/api/participants",
     "/api/winners/export",
     "/api/backup/export",
@@ -833,6 +869,91 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 ADMIN_SESSIONS.pop(tok, None)
             exp = ADMIN_SESSIONS.get(morsel.value)
         return bool(exp and exp >= now)
+
+    def _get_cookie(self, name: str) -> str:
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return ""
+        try:
+            m = http.cookies.SimpleCookie(raw).get(name)
+        except Exception:
+            return ""
+        return m.value if m else ""
+
+    def _is_operator(self) -> bool:
+        """True when the caller may start/stop draws: no PIN set, or admin, or has entered the PIN."""
+        if not get_remote_pin():
+            return True
+        if self._is_admin() and admin_auth_enabled():
+            return True
+        tok = self._get_cookie(OP_COOKIE)
+        if not tok:
+            return False
+        now = time.time()
+        with AUTH_LOCK:
+            for t in [t for t, exp in OP_SESSIONS.items() if exp < now]:
+                OP_SESSIONS.pop(t, None)
+            exp = OP_SESSIONS.get(tok)
+        return bool(exp and exp >= now)
+
+    def _deny_if_not_operator(self, method: str, path: str) -> bool:
+        if method != "POST" or not path.startswith(OPERATOR_PREFIXES):
+            return False
+        if self._is_operator():
+            return False
+        self._send_json({"error": "ต้องใส่รหัส PIN รีโมทก่อนจึงจะสั่งสุ่มได้", "need_pin": True}, status=401)
+        return True
+
+    def _handle_pin_routes(self, method: str, path: str) -> bool:
+        # --- phone/projector side: status + login with the PIN ---
+        if path == "/api/remote-auth/status" and method == "GET":
+            self._send_json({"required": bool(get_remote_pin()), "authenticated": self._is_operator()})
+            return True
+        if path == "/api/remote-auth/login" and method == "POST":
+            ip = "pin:" + self._client_ip()
+            now = time.time()
+            with AUTH_LOCK:
+                fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < 300]
+                LOGIN_FAILS[ip] = fails
+            if len(fails) >= 8:
+                self._send_json({"error": "กรอก PIN ผิดหลายครั้ง กรุณารอ 5 นาทีแล้วลองใหม่"}, status=429)
+                return True
+            pin = get_remote_pin()
+            given = str(self._read_json_body().get("pin", "")).strip()
+            if pin and not hmac.compare_digest(given.encode("utf-8"), pin.encode("utf-8")):
+                with AUTH_LOCK:
+                    LOGIN_FAILS.setdefault(ip, []).append(now)
+                self._send_json({"error": "PIN ไม่ถูกต้อง"}, status=401)
+                return True
+            token = secrets.token_urlsafe(24)
+            with AUTH_LOCK:
+                OP_SESSIONS[token] = now + 24 * 60 * 60
+                LOGIN_FAILS.pop(ip, None)
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
+            payload = json.dumps({"status": "ok"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Set-Cookie", f"{OP_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure}")
+            self.end_headers()
+            self.wfile.write(payload)
+            return True
+        # --- back office side (admin-protected by _deny_if_not_admin): read / set the PIN ---
+        if path == "/api/remote-pin" and method == "GET":
+            self._send_json({"pin": get_remote_pin()})
+            return True
+        if path == "/api/remote-pin" and method == "PUT":
+            pin = str(self._read_json_body().get("pin", "")).strip()
+            if pin and not (4 <= len(pin) <= 20):
+                self._send_json({"error": "PIN ต้องยาว 4–20 ตัวอักษร (หรือเว้นว่างเพื่อปิดการใช้ PIN)"}, status=400)
+                return True
+            set_remote_pin(pin)
+            with AUTH_LOCK:
+                OP_SESSIONS.clear()  # everyone has to enter the new PIN
+            self._send_json({"status": "saved", "pin": pin, "timestamp": now_iso()})
+            return True
+        return False
 
     def _needs_admin(self, method: str, path: str) -> bool:
         if not admin_auth_enabled() or not path.startswith("/api/"):
@@ -949,6 +1070,8 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
             if self._handle_auth("GET", path):
                 return
             if self._deny_if_not_admin("GET", path):
+                return
+            if self._handle_pin_routes("GET", path):
                 return
             if path in ("/", "/index.html", "/remote"):
                 file_path = STATIC_DIR / "index.html"
@@ -1263,6 +1386,10 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
             if self._handle_auth("POST", path):
                 return
             if self._deny_if_not_admin("POST", path):
+                return
+            if self._handle_pin_routes("POST", path):
+                return
+            if self._deny_if_not_operator("POST", path):
                 return
             if path == "/api/remote/heartbeat":
                 with REMOTE_LOCK:
@@ -2220,6 +2347,8 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         path = parsed.path
         try:
             if self._deny_if_not_admin("PUT", path):
+                return
+            if self._handle_pin_routes("PUT", path):
                 return
             body = self._read_json_body()
             ts = now_iso()

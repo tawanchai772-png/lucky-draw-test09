@@ -20,6 +20,109 @@ const DEFAULT_PRIZE_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" fill="#181826"/><circle cx="120" cy="120" r="110" fill="none" stroke="#d4af37" stroke-width="4" opacity="0.5"/><rect x="58" y="98" width="124" height="86" rx="10" fill="#d4af37"/><rect x="50" y="76" width="140" height="28" rx="8" fill="#ffd700"/><rect x="110" y="76" width="20" height="108" fill="#b21828"/><path d="M120 76 C95 45 70 55 82 76 Z" fill="#ffd700"/><path d="M120 76 C145 45 170 55 158 76 Z" fill="#ffd700"/></svg>'
     );
 
+/* -------------------- PHONE-REMOTE PIN -------------------- */
+// Any request answered with {need_pin:true} (start / select prize / close winner / redraw) opens the PIN box.
+(function installPinInterceptor() {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const res = await origFetch(...args);
+    if (res.status === 401) {
+      try {
+        const d = await res.clone().json();
+        if (d && d.need_pin) openPinModal();
+      } catch (_) {}
+    }
+    return res;
+  };
+})();
+
+function openPinModal() {
+  const modal = document.getElementById("pinModal");
+  if (!modal || !modal.classList.contains("hidden")) return;
+  const inp = document.getElementById("pinInput");
+  const err = document.getElementById("pinError");
+  if (inp) inp.value = "";
+  if (err) err.classList.add("hidden");
+  openModal("pinModal");
+  setTimeout(() => inp && inp.focus(), 50);
+}
+
+async function submitPin() {
+  const inp = document.getElementById("pinInput");
+  const err = document.getElementById("pinError");
+  try {
+    const res = await fetch("/api/remote-auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: inp.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "PIN ไม่ถูกต้อง");
+    closeModal("pinModal");
+    showToast("✅ ยืนยัน PIN แล้ว กดสุ่มได้เลย");
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    }
+    if (inp) {
+      inp.value = "";
+      inp.focus();
+    }
+  }
+}
+
+async function checkRemotePinOnOpen() {
+  try {
+    const st = await fetch("/api/remote-auth/status").then((r) => r.json());
+    if (st.required && !st.authenticated) openPinModal();
+  } catch (_) {}
+}
+
+// ----- back office: choose the PIN -----
+async function loadRemotePin() {
+  const inp = document.getElementById("remotePinSetting");
+  if (!inp) return;
+  try {
+    const res = await apiFetch("/api/remote-pin");
+    inp.value = res.pin || "";
+    updateRemotePinState(res.pin || "");
+  } catch (_) {}
+}
+
+function updateRemotePinState(pin) {
+  const el = document.getElementById("remotePinState");
+  if (!el) return;
+  el.textContent = pin ? "🔒 เปิดใช้งาน: ต้องกรอก PIN ก่อนสั่งสุ่มจากมือถือ" : "🔓 ปิดอยู่: ใครมีลิงก์รีโมทก็กดสุ่มได้";
+  el.style.color = pin ? "#16a34a" : "#dc2626";
+}
+
+async function saveRemotePin() {
+  const inp = document.getElementById("remotePinSetting");
+  const pin = (inp.value || "").trim();
+  try {
+    const res = await apiFetch("/api/remote-pin", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    });
+    updateRemotePinState(res.pin || "");
+    showToast(res.pin ? `บันทึก PIN แล้ว: ${res.pin} (มือถือที่เชื่อมไว้ต้องกรอกใหม่)` : "ปิดการใช้ PIN แล้ว");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function generateRemotePin() {
+  const inp = document.getElementById("remotePinSetting");
+  inp.value = String(Math.floor(1000 + Math.random() * 9000));
+}
+
+async function clearRemotePin() {
+  document.getElementById("remotePinSetting").value = "";
+  await saveRemotePin();
+}
+
 /* -------------------- BACK-OFFICE LOGIN -------------------- */
 appState.auth = { required: false, authenticated: false };
 
@@ -309,6 +412,7 @@ function switchMode(mode, opts = {}) {
 
 function switchTab(tabName) {
   saveView({ tab: tabName });
+  if (tabName === "settings") loadRemotePin();
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
@@ -1035,7 +1139,18 @@ function renderPreviewPerson(person) {
     fnEl.textContent = person.full_name;
     document.getElementById("drawRole").textContent = formatPersonSubtitle(person);
 
-    document.getElementById("drawMetaChips").innerHTML = "";
+    const chips = [];
+    if (person.employee_id) chips.push(`<span class="meta-chip">รหัส: ${escapeHtml(person.employee_id)}</span>`);
+    if (person.extra_data) {
+      let extraShown = 0;
+      for (const [k, v] of Object.entries(person.extra_data)) {
+        if (v && extraShown < 3 && ![person.full_name, person.position, person.department, person.employee_id].includes(v)) {
+          chips.push(`<span class="meta-chip">${escapeHtml(k)}: ${escapeHtml(v)}</span>`);
+          extraShown++;
+        }
+      }
+    }
+    document.getElementById("drawMetaChips").innerHTML = chips.join("");
     wrap.classList.remove("fade-swap");
   }, 220);
 }
@@ -1904,6 +2019,19 @@ function openRemoteQrModal() {
   const urlInp = document.getElementById("remoteShareUrl");
   const qrImg = document.getElementById("remoteQrImage");
   if (urlInp) urlInp.value = remoteUrl;
+  const pinNote = document.getElementById("remoteQrPinNote");
+  if (pinNote) {
+    pinNote.classList.add("hidden");
+    fetch("/api/remote-pin")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && d.pin) {
+          pinNote.innerHTML = `🔑 รหัส PIN สำหรับมือถือ: <b style="font-size:1.3rem;letter-spacing:3px;">${escapeHtml(d.pin)}</b>`;
+          pinNote.classList.remove("hidden");
+        }
+      })
+      .catch(() => {});
+  }
   if (qrImg) {
     qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(remoteUrl)}`;
   }
@@ -2181,6 +2309,8 @@ async function initRemoteMode() {
     if (evEl && s.event_name) evEl.textContent = `📱 ${s.event_name}`;
     if (orgEl && s.org_name) orgEl.textContent = s.org_name;
   } catch (_) {}
+
+  checkRemotePinOnOpen();
 
   const sendHeartbeat = async () => {
     try {

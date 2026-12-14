@@ -628,21 +628,11 @@ tr:hover td {
 }
 
 .winner-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  max-width: 680px;
-  margin: 26px auto 0;
-}
-.winner-actions .btn {
-  width: 100%;
-  max-width: none;
+  display: flex;
   justify-content: center;
-}
-@media (max-width: 480px) {
-  .winner-actions {
-    grid-template-columns: 1fr;
-  }
+  gap: 14px;
+  margin-top: 28px;
+  flex-wrap: wrap;
 }
 
 /* Toast Notification */
@@ -1073,6 +1063,8 @@ body.theme-light-modern .winner-overlay:not(.grand-mode) .winner-prize-label { c
     margin-top: 18px;
   }
   .winner-actions .btn {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 140px;
     padding: 11px 12px;
     font-size: 0.9rem;
   }
@@ -1648,140 +1640,3 @@ body.theme-light-modern .remote-status-badge.ready {
 }
 body.theme-light-modern .manual-sec summary { color: #92660a; }
 body.theme-light-modern .manual-entry-title { color: #92660a; }
-
-/* ==================== FESTIVE CRIMSON & GOLD PROJECTOR THEME ==================== */
-.presentation-screen {
-  background: radial-gradient(circle at 20% 15%, rgba(220, 38, 38, 0.30), transparent 48%),
-              radial-gradient(circle at 80% 20%, rgba(245, 158, 11, 0.22), transparent 48%),
-              linear-gradient(165deg, #2b0711 0%, #14050b 55%, #09050c 100%) !important;
-  color: #f8fafc !important;
-}
-.presentation-screen .pres-event-name {
-  background: linear-gradient(90deg, #fff5cc, #ffd700, #fb923c, #fff5cc) !important;
-  -webkit-background-clip: text !important;
-  -webkit-text-fill-color: transparent !important;
-}
-.presentation-screen .pres-org-name { color: #e2e8f0 !important; }
-.presentation-screen .pres-controls .btn-outline {
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: #f8fafc !important;
-  border-color: rgba(255, 215, 0, 0.4) !important;
-}
-.presentation-screen .pres-winners-side {
-  background: rgba(24, 12, 20, 0.84) !important;
-  border: 1px solid rgba(255, 215, 0, 0.35) !important;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
-}
-.presentation-screen .pres-winners-side.grand-side {
-  border-color: rgba(255, 215, 0, 0.65) !important;
-  box-shadow: 0 0 28px rgba(255, 215, 0, 0.18) !important;
-}
-.presentation-screen .pres-side-title { color: #ffd700 !important; border-bottom-color: rgba(255, 215, 0, 0.25) !important; }
-.presentation-screen .pres-side-item {
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(255, 215, 0, 0.25) !important;
-}
-.presentation-screen .pres-side-name { color: #ffffff !important; }
-.presentation-screen .pres-side-prize { color: #fbbf24 !important; }
-.presentation-screen .pres-side-sub { color: #cbd5e1 !important; }
-.presentation-screen #presPrizeGrid .prize-card {
-  background: rgba(26, 13, 22, 0.88) !important;
-  color: #f8fafc !important;
-  border: 1px solid rgba(255, 215, 0, 0.35) !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45) !important;
-}
-.presentation-screen #presPrizeGrid .prize-card.grand {
-  background: linear-gradient(160deg, rgba(127, 29, 29, 0.62), rgba(24, 10, 18, 0.94)) !important;
-  border-color: #ffd700 !important;
-}
-.presentation-screen .draw-spotlight-card {
-  background: radial-gradient(circle at top, rgba(69, 10, 26, 0.92), rgba(16, 7, 14, 0.96)) !important;
-  border: 2px solid rgba(255, 215, 0, 0.55) !important;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 40px rgba(255, 215, 0, 0.14) !important;
-  color: #f8fafc !important;
-}
-.presentation-screen .draw-name-xl {
-  color: #ffffff !important;
-  text-shadow: 0 0 24px rgba(255, 215, 0, 0.42) !important;
-}
-.presentation-screen .draw-name-xl.waiting-remote { color: #fbbf24 !important; }
-.presentation-screen .draw-name-xl.ready-remote { color: #4ade80 !important; }
-.presentation-screen .draw-role-lg { color: #e2e8f0 !important; }
-.presentation-screen #drawBatchInput {
-  background: rgba(15, 23, 42, 0.85) !important;
-  color: #ffffff !important;
-  border-color: rgba(255, 215, 0, 0.5) !important;
-}
-.presentation-screen .draw-spotlight-card .btn-outline {
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: #f8fafc !important;
-  border-color: rgba(255, 215, 0, 0.4) !important;
-}
-
-/* ==================== CHRISTMAS PINE, BERRY RED & GOLD THEME ==================== */
-.welcome-screen,
-.presentation-screen {
-  position: relative;
-  background: radial-gradient(circle at 15% 15%, rgba(220, 38, 38, 0.30), transparent 44%),
-              radial-gradient(circle at 85% 18%, rgba(22, 163, 74, 0.28), transparent 46%),
-              radial-gradient(circle at 50% 85%, rgba(250, 204, 21, 0.14), transparent 50%),
-              linear-gradient(165deg, #071b14 0%, #0d261c 52%, #190a0f 100%) !important;
-  color: #f8fafc !important;
-}
-.welcome-screen::before,
-.presentation-screen::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 0;
-  opacity: 0.45;
-  background-image:
-    radial-gradient(2px 2px at 12% 18%, #ffffff, transparent),
-    radial-gradient(2.5px 2.5px at 28% 42%, #fde68a, transparent),
-    radial-gradient(2px 2px at 45% 12%, #ffffff, transparent),
-    radial-gradient(3px 3px at 64% 34%, #ffffff, transparent),
-    radial-gradient(2px 2px at 78% 16%, #fde68a, transparent),
-    radial-gradient(2.5px 2.5px at 90% 48%, #ffffff, transparent),
-    radial-gradient(2px 2px at 20% 74%, #ffffff, transparent),
-    radial-gradient(2.5px 2.5px at 55% 68%, #ffffff, transparent),
-    radial-gradient(2px 2px at 82% 80%, #fde68a, transparent);
-  background-size: 320px 320px;
-  animation: xmasSnow 18s linear infinite;
-}
-@keyframes xmasSnow {
-  0% { background-position: 0 0; }
-  100% { background-position: 80px 320px; }
-}
-.welcome-container, .pres-header, .pres-stage { position: relative; z-index: 2; }
-.welcome-hero {
-  background: linear-gradient(160deg, rgba(8, 31, 22, 0.92), rgba(24, 10, 15, 0.92)) !important;
-  border: 2px solid rgba(255, 215, 0, 0.55) !important;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6), 0 0 36px rgba(22, 163, 74, 0.22) !important;
-}
-.welcome-pill {
-  background: linear-gradient(90deg, rgba(220, 38, 38, 0.45), rgba(22, 163, 74, 0.45)) !important;
-  border-color: rgba(255, 215, 0, 0.65) !important;
-  color: #fef08a !important;
-}
-.welcome-guide-card {
-  background: rgba(8, 28, 20, 0.88) !important;
-  border-color: rgba(255, 215, 0, 0.22) !important;
-}
-.presentation-screen .pres-winners-side {
-  background: rgba(8, 28, 20, 0.88) !important;
-  border: 1px solid rgba(255, 215, 0, 0.42) !important;
-}
-.presentation-screen #presPrizeGrid .prize-card {
-  background: rgba(9, 31, 22, 0.90) !important;
-  border: 1px solid rgba(255, 215, 0, 0.38) !important;
-}
-.presentation-screen #presPrizeGrid .prize-card.grand {
-  background: linear-gradient(160deg, rgba(153, 27, 27, 0.65), rgba(9, 31, 22, 0.94)) !important;
-  border-color: #ffd700 !important;
-}
-.presentation-screen .draw-spotlight-card {
-  background: radial-gradient(circle at top, rgba(10, 38, 27, 0.94), rgba(24, 9, 15, 0.96)) !important;
-  border: 2px solid rgba(255, 215, 0, 0.6) !important;
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65), 0 0 42px rgba(22, 163, 74, 0.22) !important;
-}
