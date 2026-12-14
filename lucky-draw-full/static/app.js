@@ -20,6 +20,73 @@ const DEFAULT_PRIZE_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" fill="#181826"/><circle cx="120" cy="120" r="110" fill="none" stroke="#d4af37" stroke-width="4" opacity="0.5"/><rect x="58" y="98" width="124" height="86" rx="10" fill="#d4af37"/><rect x="50" y="76" width="140" height="28" rx="8" fill="#ffd700"/><rect x="110" y="76" width="20" height="108" fill="#b21828"/><path d="M120 76 C95 45 70 55 82 76 Z" fill="#ffd700"/><path d="M120 76 C145 45 170 55 158 76 Z" fill="#ffd700"/></svg>'
     );
 
+/* -------------------- BACK-OFFICE LOGIN -------------------- */
+appState.auth = { required: false, authenticated: false };
+
+async function loadAuthStatus() {
+  try {
+    const st = await fetch("/api/auth/status").then((r) => r.json());
+    appState.auth = { required: !!st.required, authenticated: !!st.authenticated };
+  } catch (_) {
+    appState.auth = { required: false, authenticated: false };
+  }
+  updateAuthUI();
+}
+
+function canUseAdmin() {
+  return !appState.auth.required || appState.auth.authenticated;
+}
+
+function updateAuthUI() {
+  document.getElementById("btnLogout")?.classList.toggle("hidden", !(appState.auth.required && appState.auth.authenticated));
+}
+
+function openLoginModal() {
+  const inp = document.getElementById("loginPassword");
+  const err = document.getElementById("loginError");
+  if (inp) inp.value = "";
+  if (err) err.classList.add("hidden");
+  openModal("loginModal");
+  setTimeout(() => inp && inp.focus(), 50);
+}
+
+async function submitLogin() {
+  const inp = document.getElementById("loginPassword");
+  const err = document.getElementById("loginError");
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: inp.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "เข้าสู่ระบบไม่สำเร็จ");
+    appState.auth.authenticated = true;
+    updateAuthUI();
+    closeModal("loginModal");
+    await Promise.all([loadParticipants(), loadGsSyncStatus()]).catch(() => {});
+    updateWelcomeSummary();
+    switchMode("admin");
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    }
+  }
+}
+
+async function logoutAdmin() {
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch (_) {}
+  appState.auth.authenticated = false;
+  appState.participants = [];
+  updateAuthUI();
+  clearView();
+  switchMode("welcome");
+  showToast("ออกจากระบบผู้ดูแลแล้ว");
+}
+
 /* -------------------- REMEMBER CURRENT SCREEN (refresh keeps the same page) -------------------- */
 const VIEW_KEY = "luckydraw_view_v1";
 function saveView(patch) {
@@ -101,6 +168,11 @@ async function apiFetch(url, options = {}) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (isMutation) setSaveStatus("error", "บันทึกไม่สำเร็จ ✕");
+      if (res.status === 401 && data.need_login) {
+        appState.auth.authenticated = false;
+        updateAuthUI();
+        openLoginModal();
+      }
       throw new Error(data.error || `HTTP ${res.status}`);
     }
     if (isMutation) setSaveStatus("saved", "บันทึกสำเร็จ ✓");
@@ -146,7 +218,10 @@ async function initApp() {
     return;
   }
   try {
-    await Promise.all([loadSettings(), loadParticipants(), loadPrizes(), loadWinners(), loadGsSyncStatus()]);
+    await loadAuthStatus();
+    const loaders = [loadSettings(), loadPrizes(), loadWinners()];
+    if (canUseAdmin()) loaders.push(loadParticipants(), loadGsSyncStatus());
+    await Promise.all(loaders);
     setSaveStatus("saved", "บันทึกอัตโนมัติพร้อมใช้งาน ✓");
     updateWelcomeSummary();
     try {
@@ -191,6 +266,10 @@ function updateWelcomeSummary() {
 }
 
 function switchMode(mode, opts = {}) {
+  if (mode === "admin" && !canUseAdmin()) {
+    openLoginModal();
+    return;
+  }
   if (!opts.restore) saveView({ mode, prizeId: null });
   const welcome = document.getElementById("welcomeMode");
   const admin = document.getElementById("adminMode");

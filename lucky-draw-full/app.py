@@ -5,6 +5,8 @@ Full-stack Web Application: Backend + SQLite Database + Image Processing + Excel
 """
 
 import csv
+import hmac
+import http.cookies
 import datetime
 import io
 import base64
@@ -779,8 +781,131 @@ def get_eligible_participants(conn: sqlite3.Connection, prize_id: int, prize_typ
     return result
 
 
+# ---------------------------------------------------------------------------
+# Back-office password (set the ADMIN_PASSWORD environment variable to turn it on).
+# Projector screen + phone remote stay open; only the back office is locked.
+# ---------------------------------------------------------------------------
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
+ADMIN_COOKIE = "ld_admin"
+ADMIN_SESSION_SECONDS = 12 * 60 * 60
+ADMIN_SESSIONS: dict[str, float] = {}
+LOGIN_FAILS: dict[str, list] = {}
+AUTH_LOCK = threading.Lock()
+
+# These stay public even when a password is set (projector + phone remote need them)
+PUBLIC_WRITE_PREFIXES = ("/api/remote/", "/api/draw/", "/api/auth/")
+PROTECTED_READ_PATHS = (
+    "/api/participants",
+    "/api/winners/export",
+    "/api/backup/export",
+    "/api/import/google-sheets/sync-status",
+)
+
+
+def admin_auth_enabled() -> bool:
+    return bool(ADMIN_PASSWORD)
+
+
 class LuckyDrawHandler(BaseHTTPRequestHandler):
     server_version = "NewYearLuckyDraw/1.0"
+
+    # ---- auth helpers ----
+    def _client_ip(self) -> str:
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return (fwd.split(",")[0].strip() if fwd else self.client_address[0]) or "?"
+
+    def _is_admin(self) -> bool:
+        if not admin_auth_enabled():
+            return True
+        raw = self.headers.get("Cookie", "")
+        if not raw:
+            return False
+        try:
+            jar = http.cookies.SimpleCookie(raw)
+        except Exception:
+            return False
+        morsel = jar.get(ADMIN_COOKIE)
+        if not morsel:
+            return False
+        now = time.time()
+        with AUTH_LOCK:
+            for tok in [t for t, exp in ADMIN_SESSIONS.items() if exp < now]:
+                ADMIN_SESSIONS.pop(tok, None)
+            exp = ADMIN_SESSIONS.get(morsel.value)
+        return bool(exp and exp >= now)
+
+    def _needs_admin(self, method: str, path: str) -> bool:
+        if not admin_auth_enabled() or not path.startswith("/api/"):
+            return False
+        if path.startswith("/api/auth/"):
+            return False
+        if method == "GET":
+            return any(path == p or path.startswith(p + "/") or path.startswith(p + "?") for p in PROTECTED_READ_PATHS)
+        return not path.startswith(PUBLIC_WRITE_PREFIXES)
+
+    def _deny_if_not_admin(self, method: str, path: str) -> bool:
+        """Returns True (and answers 401) when the request must be blocked."""
+        if self._needs_admin(method, path) and not self._is_admin():
+            self._send_json({"error": "กรุณาเข้าสู่ระบบผู้ดูแลก่อน", "need_login": True}, status=401)
+            return True
+        return False
+
+    def _handle_auth(self, method: str, path: str) -> bool:
+        """Handles /api/auth/*. Returns True when the request was answered."""
+        if path == "/api/auth/status" and method == "GET":
+            self._send_json({"required": admin_auth_enabled(), "authenticated": self._is_admin()})
+            return True
+        if path == "/api/auth/login" and method == "POST":
+            ip = self._client_ip()
+            now = time.time()
+            with AUTH_LOCK:
+                fails = [t for t in LOGIN_FAILS.get(ip, []) if now - t < 300]
+                LOGIN_FAILS[ip] = fails
+            if len(fails) >= 5:
+                self._send_json({"error": "กรอกรหัสผิดหลายครั้ง กรุณารอ 5 นาทีแล้วลองใหม่"}, status=429)
+                return True
+            body = self._read_json_body()
+            given = str(body.get("password", ""))
+            if admin_auth_enabled() and not hmac.compare_digest(given.encode("utf-8"), ADMIN_PASSWORD.encode("utf-8")):
+                with AUTH_LOCK:
+                    LOGIN_FAILS.setdefault(ip, []).append(now)
+                self._send_json({"error": "รหัสผ่านไม่ถูกต้อง"}, status=401)
+                return True
+            token = secrets.token_urlsafe(32)
+            with AUTH_LOCK:
+                ADMIN_SESSIONS[token] = now + ADMIN_SESSION_SECONDS
+                LOGIN_FAILS.pop(ip, None)
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "") == "https" else ""
+            payload = json.dumps({"status": "ok"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header(
+                "Set-Cookie",
+                f"{ADMIN_COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ADMIN_SESSION_SECONDS}{secure}",
+            )
+            self.end_headers()
+            self.wfile.write(payload)
+            return True
+        if path == "/api/auth/logout" and method == "POST":
+            raw = self.headers.get("Cookie", "")
+            try:
+                morsel = http.cookies.SimpleCookie(raw).get(ADMIN_COOKIE) if raw else None
+            except Exception:
+                morsel = None
+            if morsel:
+                with AUTH_LOCK:
+                    ADMIN_SESSIONS.pop(morsel.value, None)
+            payload = json.dumps({"status": "ok"}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Set-Cookie", f"{ADMIN_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+            self.end_headers()
+            self.wfile.write(payload)
+            return True
+        return False
 
     def log_message(self, format, *args):
         pass
@@ -821,6 +946,10 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         qs = urllib.parse.parse_qs(parsed.query)
 
         try:
+            if self._handle_auth("GET", path):
+                return
+            if self._deny_if_not_admin("GET", path):
+                return
             if path in ("/", "/index.html", "/remote"):
                 file_path = STATIC_DIR / "index.html"
                 return self._send_bytes(file_path.read_bytes(), "text/html; charset=utf-8")
@@ -1131,6 +1260,10 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         try:
+            if self._handle_auth("POST", path):
+                return
+            if self._deny_if_not_admin("POST", path):
+                return
             if path == "/api/remote/heartbeat":
                 with REMOTE_LOCK:
                     REMOTE_STATE["remote_last_seen"] = time.time()
@@ -2086,6 +2219,8 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         try:
+            if self._deny_if_not_admin("PUT", path):
+                return
             body = self._read_json_body()
             ts = now_iso()
 
@@ -2193,6 +2328,8 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         try:
+            if self._deny_if_not_admin("DELETE", path):
+                return
             conn = get_db_connection()
             ts = now_iso()
             try:

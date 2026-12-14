@@ -80,6 +80,7 @@
         <span id="saveStatusBadge" class="save-badge">บันทึกอัตโนมัติพร้อมใช้งาน ✓</span>
         <div class="topbar-group">
           <button class="btn btn-outline btn-sm" onclick="switchMode('welcome')">🏠 หน้าแรก</button>
+          <button id="btnLogout" class="btn btn-outline btn-sm hidden" onclick="logoutAdmin()">🔒 ออกจากระบบ</button>
           <button class="btn btn-outline btn-sm" onclick="downloadBackup()">💾 สำรอง</button>
           <label class="btn btn-outline btn-sm" style="cursor:pointer;">
             📂 กู้คืน
@@ -470,6 +471,26 @@
   </div>
 
   <!-- ==================== MODALS ==================== -->
+  <!-- Admin Login Modal -->
+  <div id="loginModal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:400px;">
+      <div class="modal-header">
+        <h3 class="modal-title">🔒 เข้าสู่ระบบผู้ดูแล</h3>
+        <button class="btn btn-outline btn-sm" onclick="closeModal('loginModal')">✕</button>
+      </div>
+      <div class="form-group">
+        <label>รหัสผ่านผู้ดูแล</label>
+        <input id="loginPassword" class="input" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')submitLogin()" />
+        <div id="loginError" class="hidden" style="color:#dc2626;margin-top:8px;font-size:0.9rem;"></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+        <button class="btn btn-outline" onclick="closeModal('loginModal')">ยกเลิก</button>
+        <button class="btn btn-gold" onclick="submitLogin()">เข้าสู่ระบบ</button>
+      </div>
+      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:12px;">หน้าจอโปรเจกเตอร์และรีโมทมือถือใช้งานได้โดยไม่ต้องใช้รหัสผ่าน</p>
+    </div>
+  </div>
+
   <!-- User Manual Modal -->
   <div id="manualModal" class="modal-backdrop hidden">
     <div class="modal-box manual-box">
@@ -491,6 +512,7 @@
             <li><b>หน้าจอโปรเจกเตอร์</b> — จอใหญ่ที่ทุกคนในงานมองเห็น ใช้เลือกรางวัล แสดงการหมุนสุ่ม และประกาศผู้โชคดี</li>
             <li><b>รีโมทมือถือ</b> — ใช้มือถือกดปุ่ม START แทนการกดที่คอมพิวเตอร์ จอใหญ่จะหมุนพร้อมกันทันที</li>
           </ul>
+          <p>หากผู้ดูแลระบบตั้งรหัสผ่านไว้ (ตัวแปร <code>ADMIN_PASSWORD</code>) การเข้าหลังบ้านจะต้องกรอกรหัสผ่านก่อน และมีปุ่ม <b>🔒 ออกจากระบบ</b> ที่แถบด้านบน ส่วนจอโปรเจกเตอร์และรีโมทมือถือไม่ต้องใช้รหัส</p>
           <p>จากหน้าแรก กด <b>🚀 เริ่มต้นใช้งานระบบ</b> เพื่อเข้าหลังบ้าน หรือกด <b>🎬 เข้าสู่หน้าจอโปรเจกเตอร์ทันที</b> เมื่อเตรียมข้อมูลเสร็จแล้ว ระบบบันทึกข้อมูลลงฐานข้อมูลอัตโนมัติทุกครั้ง ไม่ต้องกดบันทึกเอง (ยกเว้นหน้า "ตั้งค่าระบบ")</p>
         </details>
 
