@@ -2019,19 +2019,6 @@ function openRemoteQrModal() {
   const urlInp = document.getElementById("remoteShareUrl");
   const qrImg = document.getElementById("remoteQrImage");
   if (urlInp) urlInp.value = remoteUrl;
-  const pinNote = document.getElementById("remoteQrPinNote");
-  if (pinNote) {
-    pinNote.classList.add("hidden");
-    fetch("/api/remote-pin")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && d.pin) {
-          pinNote.innerHTML = `🔑 รหัส PIN สำหรับมือถือ: <b style="font-size:1.3rem;letter-spacing:3px;">${escapeHtml(d.pin)}</b>`;
-          pinNote.classList.remove("hidden");
-        }
-      })
-      .catch(() => {});
-  }
   if (qrImg) {
     qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(remoteUrl)}`;
   }
@@ -2304,6 +2291,7 @@ async function initRemoteMode() {
     const res = await apiFetch("/api/settings");
     const s = (res && res.settings) ? res.settings : (res || {});
     appState.settings = s;
+    document.body.className = `theme-${s.theme_color || "gold-black"}`;
     const evEl = document.getElementById("remoteEventName");
     const orgEl = document.getElementById("remoteOrgName");
     if (evEl && s.event_name) evEl.textContent = `📱 ${s.event_name}`;

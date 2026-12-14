@@ -118,7 +118,7 @@ DEFAULT_SETTINGS = {
     "org_name": "องค์กรของคุณ (Your Organization)",
     "org_logo": "",
     "bg_image": "",
-    "theme_color": "light-modern",
+    "theme_color": "christmas",
     "sound_enabled": True,
     "display_duration": 4,
     "animation_speed": "normal",

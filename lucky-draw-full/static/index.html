@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
-<body class="theme-light-modern">
+<body class="theme-christmas">
   <!-- ==================== WELCOME LANDING SCREEN ==================== -->
   <div id="welcomeMode" class="welcome-screen">
     <div class="welcome-container">
@@ -316,6 +316,7 @@
           <div class="form-group">
             <label>ธีมสีหลัก</label>
             <select id="setThemeColor">
+              <option value="christmas">🎄 คริสต์มาส (Christmas Red, Green &amp; Gold)</option>
               <option value="light-modern">สว่างทันสมัย (Modern Pearl &amp; Gold)</option>
               <option value="gold-black">ทอง - ดำ (Premium Gold &amp; Black)</option>
               <option value="red-gold">แดง - ทอง (Imperial Red &amp; Gold)</option>
@@ -612,7 +613,7 @@
             <li>กดปุ่ม <b>📱 รีโมทมือถือ</b> จะมี QR Code และลิงก์ปรากฏ</li>
             <li>ใช้มือถือสแกน QR (หรือกดปุ่ม <b>📷 สแกน QR</b>) แล้วเปิดลิงก์</li>
             <li>มือถือจะขึ้น "🟢 เชื่อมต่อจอหลักแล้ว" และปุ่ม START บนจอใหญ่จะปลดล็อก</li>
-            <li>ถ้าผู้ดูแลตั้ง <b>รหัส PIN</b> ไว้ (แท็บ "ตั้งค่าระบบ" → "🔑 รหัส PIN สำหรับรีโมทมือถือ") มือถือจะขึ้นกล่องให้กรอก PIN ก่อน จึงกดสุ่มได้ ดู PIN ปัจจุบันได้ในหน้าต่าง QR ของปุ่ม 📱 รีโมทมือถือ</li>
+            <li>ถ้าผู้ดูแลตั้ง <b>รหัส PIN</b> ไว้ (แท็บ "ตั้งค่าระบบ" → "🔑 รหัส PIN สำหรับรีโมทมือถือ") มือถือจะขึ้นกล่องให้กรอก PIN ก่อน จึงกดสุ่มได้ PIN แสดงเฉพาะในแท็บตั้งค่าของหลังบ้าน (ไม่แสดงบนจอโปรเจกเตอร์) ให้แจ้งผู้ถือมือถือโดยตรง</li>
           </ol>
           <p class="manual-tip">💡 ถ้ารันระบบบนคอมพิวเตอร์ (127.0.0.1) มือถือจะเปิดลิงก์นี้ไม่ได้ ให้ใช้ Wi-Fi เดียวกันแล้วเข้าด้วย IP ของคอมพิวเตอร์ (เช่น http://192.168.1.20:8080) หรือนำระบบขึ้นออนไลน์ตาม README</p>
         </details>
@@ -939,7 +940,6 @@
         <input id="remoteShareUrl" class="input" type="text" readonly style="flex:1;font-size:0.85rem;" />
         <button type="button" class="btn btn-gold btn-sm" onclick="copyRemoteUrl()">📋 คัดลอก</button>
       </div>
-      <div id="remoteQrPinNote" class="hidden" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:rgba(255,215,0,0.12);"></div>
       <div style="font-size:0.8rem;color:var(--text-muted);">
         * เมื่อมือถือเปิดหน้านี้แล้ว หน้าจอโปรเจกเตอร์จะเปลี่ยนจาก "กำลังรอผู้สุ่ม..." เป็น "พร้อมสำหรับการสุ่มแล้ว" อัตโนมัติ
       </div>

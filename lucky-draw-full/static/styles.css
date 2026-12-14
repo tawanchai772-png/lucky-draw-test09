@@ -1640,3 +1640,115 @@ body.theme-light-modern .remote-status-badge.ready {
 }
 body.theme-light-modern .manual-sec summary { color: #92660a; }
 body.theme-light-modern .manual-entry-title { color: #92660a; }
+
+
+/* ==================== 🎄 CHRISTMAS THEME ==================== */
+body.theme-christmas {
+  --bg-main: #06190f;
+  --bg-surface: rgba(10, 40, 25, 0.9);
+  --bg-card: rgba(15, 52, 33, 0.92);
+  --gold: #e9c46a;
+  --gold-bright: #ffe08a;
+  --gold-soft: rgba(233, 196, 106, 0.2);
+  --red: #c8102e;
+  --red-bright: #ef3b4f;
+  --text-muted: #c4d8cb;
+  --border: rgba(233, 196, 106, 0.38);
+  --shadow-gold: 0 0 34px rgba(239, 59, 79, 0.22);
+}
+body.theme-christmas {
+  background-image:
+    radial-gradient(circle at 12% 12%, rgba(239, 59, 79, 0.22), transparent 42%),
+    radial-gradient(circle at 88% 85%, rgba(34, 139, 80, 0.32), transparent 46%),
+    radial-gradient(circle at 50% 110%, rgba(255, 255, 255, 0.07), transparent 40%);
+}
+body.theme-christmas .topbar,
+body.theme-christmas .pres-header {
+  background: linear-gradient(90deg, rgba(120, 12, 30, 0.94), rgba(10, 52, 32, 0.95) 50%, rgba(120, 12, 30, 0.94));
+  border-bottom: 2px solid var(--gold);
+}
+body.theme-christmas .brand-title,
+body.theme-christmas .pres-event-name,
+body.theme-christmas .welcome-title {
+  color: #fff4cf;
+  text-shadow: 0 0 18px rgba(255, 224, 138, 0.45), 0 2px 0 rgba(120, 12, 30, 0.6);
+}
+body.theme-christmas .brand-title::before,
+body.theme-christmas .pres-event-name::before,
+body.theme-christmas .welcome-title::before { content: "🎄 "; }
+body.theme-christmas .brand-title::after,
+body.theme-christmas .pres-event-name::after,
+body.theme-christmas .welcome-title::after { content: " 🎅"; }
+body.theme-christmas .welcome-pill::before { content: "🎁 "; }
+body.theme-christmas .modal-box,
+body.theme-christmas .draw-spotlight-card,
+body.theme-christmas .prize-card,
+body.theme-christmas .welcome-guide-card {
+  border: 1px solid var(--border);
+}
+body.theme-christmas .prize-card.grand {
+  background: linear-gradient(160deg, rgba(160, 16, 40, 0.55), rgba(15, 52, 33, 0.92));
+  border-color: var(--red-bright);
+}
+body.theme-christmas .winner-overlay:not(.grand-mode) {
+  background: radial-gradient(circle at center, #0f4a2c 0%, #082b1a 60%, #04150d 100%);
+}
+body.theme-christmas .winner-overlay.grand-mode {
+  background: radial-gradient(circle at center, #7a0c1f 0%, #3a0610 55%, #0b0307 100%) !important;
+}
+
+/* Falling snow (pure CSS, GPU-friendly: only a transform is animated) */
+body.theme-christmas::before {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: -600px;
+  height: calc(100% + 600px);
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.85;
+  background-image:
+    radial-gradient(3px 3px at 20px 30px, #fff, transparent),
+    radial-gradient(2px 2px at 90px 120px, #fff, transparent),
+    radial-gradient(4px 4px at 160px 60px, rgba(255, 255, 255, 0.9), transparent),
+    radial-gradient(2px 2px at 40px 170px, #fff, transparent),
+    radial-gradient(3px 3px at 130px 15px, rgba(255, 255, 255, 0.85), transparent),
+    radial-gradient(2px 2px at 220px 90px, #fff, transparent),
+    radial-gradient(3px 3px at 270px 200px, rgba(255, 255, 255, 0.9), transparent);
+  background-size: 300px 300px, 200px 200px, 300px 300px, 150px 150px, 200px 200px, 300px 300px, 300px 300px;
+  animation: xmasSnowFall 20s linear infinite;
+}
+@keyframes xmasSnowFall {
+  from { transform: translateY(0); }
+  to { transform: translateY(600px); }
+}
+
+/* String of twinkling lights along the top edge */
+body.theme-christmas::after {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  pointer-events: none;
+  z-index: 60;
+  background:
+    radial-gradient(circle at 10px 8px, #ff4d5e 0 4px, transparent 5px),
+    radial-gradient(circle at 30px 8px, #ffe066 0 4px, transparent 5px),
+    radial-gradient(circle at 50px 8px, #4ade80 0 4px, transparent 5px),
+    radial-gradient(circle at 70px 8px, #60a5fa 0 4px, transparent 5px);
+  background-size: 80px 14px;
+  background-repeat: repeat-x;
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.55));
+  animation: xmasTwinkle 1.8s ease-in-out infinite alternate;
+}
+@keyframes xmasTwinkle {
+  from { opacity: 0.6; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.theme-christmas::before,
+  body.theme-christmas::after { animation: none; }
+}
