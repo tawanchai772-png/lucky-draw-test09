@@ -628,11 +628,21 @@ tr:hover td {
 }
 
 .winner-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  max-width: 680px;
+  margin: 26px auto 0;
+}
+.winner-actions .btn {
+  width: 100%;
+  max-width: none;
   justify-content: center;
-  gap: 14px;
-  margin-top: 28px;
-  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .winner-actions {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Toast Notification */
@@ -1063,8 +1073,6 @@ body.theme-light-modern .winner-overlay:not(.grand-mode) .winner-prize-label { c
     margin-top: 18px;
   }
   .winner-actions .btn {
-    flex: 1 1 calc(50% - 6px);
-    min-width: 140px;
     padding: 11px 12px;
     font-size: 0.9rem;
   }
