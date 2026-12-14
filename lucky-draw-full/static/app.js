@@ -1035,18 +1035,7 @@ function renderPreviewPerson(person) {
     fnEl.textContent = person.full_name;
     document.getElementById("drawRole").textContent = formatPersonSubtitle(person);
 
-    const chips = [];
-    if (person.employee_id) chips.push(`<span class="meta-chip">รหัส: ${escapeHtml(person.employee_id)}</span>`);
-    if (person.extra_data) {
-      let extraShown = 0;
-      for (const [k, v] of Object.entries(person.extra_data)) {
-        if (v && extraShown < 3 && ![person.full_name, person.position, person.department, person.employee_id].includes(v)) {
-          chips.push(`<span class="meta-chip">${escapeHtml(k)}: ${escapeHtml(v)}</span>`);
-          extraShown++;
-        }
-      }
-    }
-    document.getElementById("drawMetaChips").innerHTML = chips.join("");
+    document.getElementById("drawMetaChips").innerHTML = "";
     wrap.classList.remove("fade-swap");
   }, 220);
 }
