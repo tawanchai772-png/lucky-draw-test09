@@ -121,6 +121,7 @@ DEFAULT_SETTINGS = {
     "spin_seconds": 5,
     "spin_sound": "tick",
     "page_title": "",
+    "last_backup_at": "",
     "favicon_url": "",
     "win_sound": "fanfare",
     "event_name": "งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569",

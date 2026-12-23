@@ -200,6 +200,7 @@ function canUseAdmin() {
 function updateAuthUI() {
   document.getElementById("btnLogout")?.classList.toggle("hidden", !(appState.auth.required && appState.auth.authenticated));
   updateWelcomeLoginCard();
+  if (typeof renderWelcomeChecklist === "function") renderWelcomeChecklist();
 }
 
 function updateWelcomeLoginCard() {
@@ -506,6 +507,7 @@ function openUnclaimedFromWelcome() {
 
 function updateWelcomeSummary() {
   const s = appState.settings || {};
+  if (typeof renderWelcomeChecklist === "function") renderWelcomeChecklist();
   const evEl = document.getElementById("welcomeEventName");
   const orgEl = document.getElementById("welcomeOrgName");
   const logoEl = document.getElementById("welcomeLogo");
@@ -2092,6 +2094,43 @@ async function confirmClearHistory() {
 /* -------------------- BACKUP & RESTORE -------------------- */
 function downloadBackup() {
   window.location.href = "/api/backup/export";
+  // remember the moment of the backup so the reminder on the welcome page stays accurate
+  const stamp = new Date().toLocaleString("th-TH");
+  apiFetch("/api/settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ last_backup_at: stamp }),
+  }).then(() => { appState.settings = { ...(appState.settings || {}), last_backup_at: stamp }; renderWelcomeChecklist(); })
+    .catch(() => {});
+}
+
+async function renderWelcomeChecklist() {
+  const box = document.getElementById("wlcChecklist");
+  const backup = document.getElementById("wlcBackup");
+  if (!box) return;
+  const s = appState.settings || {};
+  let pinSet = false;
+  try {
+    pinSet = !!(await fetch("/api/remote-auth/status").then((r) => r.json())).required;
+  } catch (_) {}
+  const people = Number(document.getElementById("welcomeStatPart")?.textContent || 0);
+  const prizes = Number(document.getElementById("welcomeStatPrize")?.textContent || 0);
+  const items = [
+    { ok: people > 0, text: people > 0 ? `นำเข้ารายชื่อแล้ว (${people} คน)` : "ยังไม่ได้นำเข้ารายชื่อ" },
+    { ok: prizes > 0, text: prizes > 0 ? `ตั้งรางวัลแล้ว (${prizes} รายการ)` : "ยังไม่ได้ตั้งรางวัล" },
+    { ok: pinSet, text: pinSet ? "ตั้งรหัส PIN รีโมทแล้ว" : "ยังไม่ได้ตั้งรหัส PIN รีโมท" },
+    { ok: !!(s.org_logo || (s.org_name && s.org_name !== "องค์กรของคุณ (Your Organization)")), text: "ใส่ชื่อองค์กรหรือโลโก้แล้ว" },
+  ];
+  box.innerHTML = `<div class="wlc-check-title">เช็กลิสต์ก่อนเริ่มงาน</div>` + items.map((it) =>
+    `<div class="wlc-check ${it.ok ? "ok" : "todo"}"><span class="wlc-check-mark">${it.ok ? "✓" : "○"}</span>${escapeHtml(it.text)}</div>`
+  ).join("");
+  if (backup) {
+    const last = s.last_backup_at;
+    backup.className = "wlc-backup " + (last ? "ok" : "warn");
+    backup.innerHTML = last
+      ? `💾 สำรองข้อมูลล่าสุดเมื่อ ${escapeHtml(last)}`
+      : `⚠️ ยังไม่เคยสำรองข้อมูล — ข้อมูลอาจหายเมื่อระบบ deploy ใหม่ กรุณากด "💾 สำรอง" ในแถบบน`;
+  }
 }
 
 async function restoreBackup(event) {
