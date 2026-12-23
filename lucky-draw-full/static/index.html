@@ -11,56 +11,57 @@
 </head>
 <body class="theme-christmas">
   <!-- ==================== WELCOME LANDING SCREEN ==================== -->
-  <div id="welcomeMode" class="welcome-screen sp-screen">
-    <div class="sp-card">
-      <section class="sp-left">
-        <div class="sp-badge"><span class="sp-badge-icon">🎁</span> ระบบสุ่มจับรางวัลปีใหม่</div>
-        <img id="welcomeLogo" class="sp-logo hidden" src="" alt="Logo" />
-        <h1 id="welcomeEventName" class="sp-title">งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569</h1>
-        <p id="welcomeOrgName" class="sp-desc">ระบบสุ่มจับรางวัลสำหรับองค์กร รองรับจอโปรเจกเตอร์และรีโมทมือถือแบบเรียลไทม์</p>
+  <div id="welcomeMode" class="welcome-screen">
+    <div class="welcome-container">
+      <section class="welcome-hero">
+        <div class="welcome-pill">✨ NEW YEAR LUCKY DRAW SYSTEM</div>
+        <img id="welcomeLogo" class="welcome-logo hidden" src="" alt="Logo" />
+        <h1 id="welcomeEventName" class="welcome-title">งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569</h1>
+        <p id="welcomeOrgName" class="welcome-sub">ระบบสุ่มจับรางวัลสำหรับองค์กร รองรับจอโปรเจกเตอร์และรีโมทมือถือแบบเรียลไทม์</p>
 
-        <div class="sp-label">เริ่มต้นใช้งาน</div>
-        <button type="button" class="sp-item" onclick="enterSystemFromWelcome('admin')">
-          <span class="sp-item-icon" style="--c:#f43f5e">⚙️</span>
-          <span class="sp-item-text"><b>จัดการข้อมูลงาน</b><small>รายชื่อ รางวัล ประวัติ การตั้งค่า</small></span>
-          <span class="sp-item-arrow">→</span>
-        </button>
-        <button type="button" class="sp-item" onclick="enterSystemFromWelcome('presentation')">
-          <span class="sp-item-icon" style="--c:#f59e0b">🎬</span>
-          <span class="sp-item-text"><b>เปิดหน้าจอโปรเจกเตอร์</b><small>หน้าสุ่มและประกาศผลสำหรับจอใหญ่</small></span>
-          <span class="sp-item-arrow">→</span>
-        </button>
-        <button type="button" class="sp-item" onclick="openQrScannerModal()">
-          <span class="sp-item-icon" style="--c:#0ea5e9">📷</span>
-          <span class="sp-item-text"><b>เชื่อมต่อมือถือ</b><small>สแกน QR เพื่อใช้มือถือเป็นรีโมท</small></span>
-          <span class="sp-item-arrow">→</span>
-        </button>
-        <button type="button" class="sp-item" onclick="openRemoteQrModal()">
-          <span class="sp-item-icon" style="--c:#10b981">📱</span>
-          <span class="sp-item-text"><b>รีโมทมือถือ (QR Code)</b><small>แสดง QR ให้ผู้สุ่มสแกน</small></span>
-          <span class="sp-item-arrow">→</span>
-        </button>
-      </section>
-
-      <section class="sp-right">
-        <div class="sp-status"><span class="sp-dot"></span> ระบบพร้อมใช้งาน</div>
-        <h2 class="sp-h2">ภาพรวมงาน</h2>
-        <p class="sp-sub">ตัวเลขอัปเดตอัตโนมัติจากข้อมูลจริงของงาน</p>
-
-        <div class="sp-kpis">
-          <div class="sp-kpi"><div class="sp-kpi-label">ผู้เข้าร่วม</div><div id="welcomeStatPart" class="sp-kpi-value">0</div><div class="sp-kpi-unit">คน</div></div>
-          <div class="sp-kpi"><div class="sp-kpi-label">รายการรางวัล</div><div id="welcomeStatPrize" class="sp-kpi-value">0</div><div class="sp-kpi-unit">รายการ</div></div>
-          <div class="sp-kpi"><div class="sp-kpi-label">แจกไปแล้ว</div><div id="welcomeStatWon" class="sp-kpi-value">0</div><div class="sp-kpi-unit">รางวัล</div></div>
+        <div class="welcome-stats">
+          <span class="welcome-stat-chip">👥 ผู้เข้าร่วม <strong id="welcomeStatPart">0</strong> คน</span>
+          <span class="welcome-stat-chip">🎁 รายการรางวัล <strong id="welcomeStatPrize">0</strong> รายการ</span>
+          <span class="welcome-stat-chip">🏆 แจกไปแล้ว <strong id="welcomeStatWon">0</strong> รางวัล</span>
         </div>
 
-        <div class="sp-label">ขั้นตอนการทำงาน</div>
-        <ol class="sp-steps">
-          <li><span class="sp-step-no">1</span><div><b>นำเข้ารายชื่อ</b><small>Excel, CSV หรือ Google Sheets พร้อมรูปจาก Drive</small></div></li>
-          <li><span class="sp-step-no">2</span><div><b>ตั้งค่ารางวัล</b><small>จำนวน ลำดับแสดงบนจอ และโควตาสูงสุด</small></div></li>
-          <li><span class="sp-step-no">3</span><div><b>เชื่อมรีโมทมือถือ</b><small>สแกน QR และตั้ง PIN ป้องกันการสั่งสุ่ม</small></div></li>
-          <li><span class="sp-step-no">4</span><div><b>สุ่มและประกาศผล</b><small>วงล้อหมุนพร้อมกัน ส่งออกประวัติเป็น Excel</small></div></li>
-        </ol>
-        <div class="sp-foot">ข้อมูลทั้งหมดเก็บในระบบ · คู่มือการใช้งานอยู่ในแท็บ ตั้งค่าระบบ</div>
+        <div class="welcome-actions">
+          <button type="button" class="btn btn-gold btn-lg" onclick="enterSystemFromWelcome('admin')">
+            🚀 เริ่มต้นใช้งานระบบ (จัดการข้อมูล)
+          </button>
+          <button type="button" class="btn btn-red btn-lg" onclick="enterSystemFromWelcome('presentation')">
+            🎬 เข้าสู่หน้าจอโปรเจกเตอร์ทันที
+          </button>
+          <button type="button" class="btn btn-scan-lens btn-lg" onclick="openQrScannerModal()">
+            📷 สแกน QR เชื่อมต่อมือถือ
+          </button>
+          <button type="button" class="btn btn-remote-ctrl btn-lg" onclick="openRemoteQrModal()">
+            📱 รีโมทมือถือ (QR Code)
+          </button>
+        </div>
+      </section>
+
+      <section class="welcome-guide-grid">
+        <div class="welcome-guide-card step-import">
+          <div class="welcome-guide-icon">📥</div>
+          <div class="welcome-guide-title">1. นำเข้ารายชื่อ & รูปภาพ</div>
+          <div class="welcome-guide-desc">นำเข้าจาก Excel, CSV หรือเชื่อม Google Sheets พร้อมอัปเดตรูปภาพจาก Google Drive อัตโนมัติ</div>
+        </div>
+        <div class="welcome-guide-card step-prize">
+          <div class="welcome-guide-icon">🎁</div>
+          <div class="welcome-guide-title">2. ตั้งค่ารางวัล & โควตา</div>
+          <div class="welcome-guide-desc">แยกรางวัลใหญ่ (Grand Prize) และรางวัลทั่วไป ตั้งจำนวนสูงสุดไว้ล่วงหน้า เพิ่มจำนวนได้ที่หลังบ้านเท่านั้น</div>
+        </div>
+        <div class="welcome-guide-card step-remote">
+          <div class="welcome-guide-icon">📱</div>
+          <div class="welcome-guide-title">3. รีโมทกดสุ่มผ่านมือถือ</div>
+          <div class="welcome-guide-desc">สแกน QR Code จากหน้าจอหลักเพื่อเปิดปุ่ม START บนมือถือ กดปุ๊บจอใหญ่หมุนพร้อมกันทันที</div>
+        </div>
+        <div class="welcome-guide-card step-stage">
+          <div class="welcome-guide-icon">🎬</div>
+          <div class="welcome-guide-title">4. จับรางวัล & ประกาศผล</div>
+          <div class="welcome-guide-desc">โชว์รายชื่อผู้โชคดีฝั่งซ้าย-ขวา พร้อมเอฟเฟกต์พลุ ระบบจับใหม่กรณีไม่อยู่ และส่งออกประวัติเป็น Excel</div>
+        </div>
       </section>
     </div>
   </div>
@@ -107,7 +108,8 @@
         <button class="tab-btn" data-tab="participants" onclick="switchTab('participants')">👥 2. ผู้เข้าร่วม (<span id="tabParticipantCount">0</span>)</button>
         <button class="tab-btn" data-tab="prizes" onclick="switchTab('prizes')">🎁 3. จัดการรางวัล (<span id="tabPrizeCount">0</span>)</button>
         <button class="tab-btn" data-tab="history" onclick="switchTab('history')">🏆 4. ประวัติรางวัล (<span id="tabWinnerCount">0</span>)</button>
-        <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">⚙️ 5. ตั้งค่าระบบ</button>
+        <button class="tab-btn" data-tab="unclaimed" onclick="switchTab('unclaimed')">📦 5. ผู้โชคดีรอรับ (<span id="tabUnclaimedCount">0</span>)</button>
+        <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">⚙️ 6. ตั้งค่าระบบ</button>
       </nav>
 
       <!-- TAB 1: PARTICIPANTS -->
@@ -421,6 +423,54 @@
           <div id="displayColumnsList" style="display:flex;gap:12px;flex-wrap:wrap;"></div>
         </div>
       </section>
+  <!-- TAB: UNCLAIMED WINNERS -->
+  <section id="tab-unclaimed" class="panel hidden unclaimed-page">
+    <div class="unclaimed-page-hero">
+      <div>
+        <div class="unclaimed-eyebrow">🎊 NEW YEAR REWARD CENTER</div>
+        <h2 class="panel-title">📦 รายชื่อผู้โชคดีรอรับรางวัล</h2>
+        <p class="unclaimed-modal-sub">รายชื่อจะอัปเดตอัตโนมัติเมื่อมีการสุ่มรางวัลใหม่ • ทำเครื่องหมายสถานะได้จากหน้านี้</p>
+      </div>
+      <div class="unclaimed-live-pill"><span></span> LIVE UPDATE</div>
+    </div>
+      <div class="modal-header unclaimed-modal-header">
+        <div>
+          <h3 class="modal-title">📦 รายชื่อผู้โชคดีรอรับรางวัล <span id="unclaimedModalCount" class="badge badge-red" style="margin-left:6px;">0 คน</span></h3>
+          <div class="unclaimed-modal-sub">แสดงรายชื่อผู้โชคดีที่ยังไม่ได้รับของรางวัล — กดยืนยันเพื่อบันทึกการรับรางวัลลงระบบทันที</div>
+        </div>
+      </div>
+      <div class="unclaimed-toolbar">
+        <div class="unclaimed-filter-pills">
+          <button type="button" class="btn btn-gold btn-sm" data-ufilter="all" onclick="setUnclaimedFilter('all')">ทั้งหมด</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ufilter="pending" onclick="setUnclaimedFilter('pending')">⏳ รอรับ</button>
+          <button type="button" class="btn btn-outline btn-sm" data-ufilter="not_received" onclick="setUnclaimedFilter('not_received')">📦 ยังไม่ได้มารับ</button>
+        </div>
+        <input type="search" id="unclaimedSearch" name="unclaimed_filter_q" autocomplete="off" class="unclaimed-search-input" placeholder="🔍 ค้นหาชื่อ, รหัสพนักงาน, แผนก หรือชื่อรางวัล..." oninput="renderUnclaimedTable()" />
+        <div class="unclaimed-batch-actions">
+          <button type="button" id="unclaimedConfirmSelectedBtn" class="btn btn-outline btn-sm" onclick="confirmSelectedUnclaimed()" disabled>☑️ ยืนยันที่เลือก (<span id="unclaimedSelectedCount">0</span>)</button>
+          <button type="button" id="unclaimedConfirmAllBtn" class="btn btn-gold btn-sm" onclick="confirmAllUnclaimed()">✅ ยืนยันทั้งหมด (<span id="unclaimedAllCount">0</span>)</button>
+        </div>
+      </div>
+      <div class="unclaimed-table-wrap">
+        <table id="unclaimedTable" class="unclaimed-table">
+          <thead>
+            <tr>
+              <th style="width:44px;text-align:center;"><input type="checkbox" id="unclaimedSelectAll" class="unclaimed-chk" onchange="toggleAllUnclaimedCheckboxes(this.checked)" title="เลือกทั้งหมด" /></th>
+              <th style="width:35%;">ผู้โชคดี</th>
+              <th style="width:33%;">ของรางวัล</th>
+              <th style="width:15%;text-align:center;">สถานะ</th>
+              <th style="width:13%;text-align:center;">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="unclaimedTableBody"></tbody>
+        </table>
+        <div id="unclaimedEmptyState" class="empty-state hidden" style="padding:48px 20px;width:100%;">
+          <div class="empty-icon">🎉</div>
+          <p style="font-size:1.05rem;font-weight:600;color:#e2e8f0;">ผู้โชคดีทุกคนมารับของรางวัลครบเรียบร้อยแล้ว</p>
+        </div>
+      </div>
+  </section>
+
     </main>
   </div>
 
@@ -436,7 +486,6 @@
         </div>
       </div>
       <div class="pres-controls">
-        <button id="presUnclaimedBtn" class="btn btn-unclaimed-nav btn-sm" onclick="openUnclaimedModal()">📦 รอรับรางวัล <span id="presUnclaimedBadge" class="badge badge-red" style="margin-left:4px;">0</span></button>
         <button class="btn btn-remote-ctrl btn-sm" onclick="openRemoteQrModal()">📱 รีโมทมือถือ</button>
         <div class="nav-dropdown">
           <button type="button" class="btn btn-outline btn-sm" onclick="toggleNavDropdown('presMenuDropdown', event)">⚙️ เมนู ▾</button>
@@ -548,44 +597,6 @@
   </div>
 
   <!-- ==================== MODALS ==================== -->
-  <!-- Unclaimed Winners Modal (from Presentation Navbar) -->
-  <div id="unclaimedModal" class="modal-backdrop hidden">
-    <div class="modal-card unclaimed-modal-card">
-      <div class="modal-header unclaimed-modal-header">
-        <div>
-          <h3 class="modal-title">📦 รายชื่อผู้โชคดีรอรับรางวัล <span id="unclaimedModalCount" class="badge badge-red" style="margin-left:6px;">0 คน</span></h3>
-          <div class="unclaimed-modal-sub">แสดงรายชื่อผู้โชคดีที่ยังไม่ได้รับของรางวัล — กดยืนยันเพื่อบันทึกการรับรางวัลลงระบบทันที</div>
-        </div>
-        <button class="btn btn-outline btn-sm" onclick="closeModal('unclaimedModal')">✕</button>
-      </div>
-      <div class="unclaimed-toolbar">
-        <input type="search" id="unclaimedSearch" name="unclaimed_filter_q" autocomplete="off" class="unclaimed-search-input" placeholder="🔍 ค้นหาชื่อ, รหัสพนักงาน, แผนก หรือชื่อรางวัล..." oninput="renderUnclaimedTable()" />
-        <div class="unclaimed-batch-actions">
-          <button type="button" id="unclaimedConfirmSelectedBtn" class="btn btn-outline btn-sm" onclick="confirmSelectedUnclaimed()" disabled>☑️ ยืนยันที่เลือก (<span id="unclaimedSelectedCount">0</span>)</button>
-          <button type="button" id="unclaimedConfirmAllBtn" class="btn btn-gold btn-sm" onclick="confirmAllUnclaimed()">✅ ยืนยันทั้งหมด (<span id="unclaimedAllCount">0</span>)</button>
-        </div>
-      </div>
-      <div class="unclaimed-table-wrap">
-        <table id="unclaimedTable" class="unclaimed-table">
-          <thead>
-            <tr>
-              <th style="width:44px;text-align:center;"><input type="checkbox" id="unclaimedSelectAll" class="unclaimed-chk" onchange="toggleAllUnclaimedCheckboxes(this.checked)" title="เลือกทั้งหมด" /></th>
-              <th style="width:35%;">ผู้โชคดี</th>
-              <th style="width:33%;">ของรางวัล</th>
-              <th style="width:15%;text-align:center;">สถานะ</th>
-              <th style="width:13%;text-align:center;">จัดการ</th>
-            </tr>
-          </thead>
-          <tbody id="unclaimedTableBody"></tbody>
-        </table>
-        <div id="unclaimedEmptyState" class="empty-state hidden" style="padding:48px 20px;width:100%;">
-          <div class="empty-icon">🎉</div>
-          <p style="font-size:1.05rem;font-weight:600;color:#e2e8f0;">ผู้โชคดีทุกคนมารับของรางวัลครบเรียบร้อยแล้ว</p>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- Saving / Importing Progress Modal -->
   <div id="savingProgressModal" class="modal-backdrop hidden" style="z-index:9999;">
     <div class="modal-card saving-progress-card">

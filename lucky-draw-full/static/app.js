@@ -497,8 +497,28 @@ function switchMode(mode, opts = {}) {
   }
 }
 
+let unclaimedLiveTimer = null;
+function startUnclaimedLiveRefresh() {
+  if (unclaimedLiveTimer) clearInterval(unclaimedLiveTimer);
+  unclaimedLiveTimer = setInterval(async () => {
+    if (!document.getElementById("tab-unclaimed")?.classList.contains("hidden") && canUseAdmin()) {
+      try { await loadWinners(); } catch (_) {}
+    }
+  }, 2500);
+}
+function stopUnclaimedLiveRefresh() {
+  if (unclaimedLiveTimer) clearInterval(unclaimedLiveTimer);
+  unclaimedLiveTimer = null;
+}
+
 function switchTab(tabName) {
   saveView({ tab: tabName });
+  if (tabName === "unclaimed") {
+    openUnclaimedPage();
+    startUnclaimedLiveRefresh();
+  } else {
+    stopUnclaimedLiveRefresh();
+  }
   if (tabName === "settings") loadRemotePin();
   if (tabName === "history") loadWinners().catch(() => {});
   if (tabName === "prizes") loadPrizes().catch(() => {});
@@ -1760,6 +1780,9 @@ async function loadWinners() {
   if (countEl) countEl.textContent = String(typeof data?.total === "number" ? data.total : list.length);
   renderWinnersTable();
   renderPresentationWinners();
+  renderUnclaimedTable();
+  const unclaimedCount = document.getElementById("tabUnclaimedCount");
+  if (unclaimedCount) unclaimedCount.textContent = String(list.filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length);
 }
 
 function getFilteredHistoryWinners() {
@@ -3324,10 +3347,10 @@ async function scanQrFrameLoop() {
   qrScannerState.rafId = requestAnimationFrame(scanQrFrameLoop);
 }
 
-/* -------------------- UNCLAIMED WINNERS MODAL (PRESENTATION NAVBAR) -------------------- */
+/* -------------------- UNCLAIMED WINNERS PAGE -------------------- */
 let unclaimedFilterMode = "all";
 
-async function openUnclaimedModal() {
+async function openUnclaimedPage() {
   const searchInp = document.getElementById("unclaimedSearch");
   if (searchInp) searchInp.value = "";
   unclaimedFilterMode = "all";
@@ -3336,7 +3359,6 @@ async function openUnclaimedModal() {
     btn.classList.toggle("btn-gold", active);
     btn.classList.toggle("btn-outline", !active);
   });
-  openModal("unclaimedModal");
   const tbl = document.getElementById("unclaimedTable");
   const emptyEl = document.getElementById("unclaimedEmptyState");
   if (tbl) tbl.classList.remove("hidden");
@@ -3442,12 +3464,30 @@ function renderUnclaimedTable() {
         </td>
         <td style="text-align:center;">${statusHtml}</td>
         <td style="text-align:center;">
-          <button class="btn btn-claim ok btn-sm" style="min-width:96px;font-weight:700;" onclick="confirmUnclaimedPickup(${w.id}, this)">✅ ยืนยัน</button>
+          <div class="unclaimed-row-actions">
+            <button class="btn btn-claim no btn-sm ${cs === "not_received" ? "active" : ""}" onclick="markUnclaimedNotReceived(${w.id})">📦 ยังไม่ได้มารับ</button>
+            <button class="btn btn-claim ok btn-sm" style="min-width:96px;font-weight:700;" onclick="confirmUnclaimedPickup(${w.id}, this)">✅ รับแล้ว</button>
+          </div>
         </td>
       </tr>`;
     })
     .join("");
   updateUnclaimedSelectionUI();
+}
+
+async function markUnclaimedNotReceived(winnerId) {
+  const w = (appState.winners || []).find((x) => x.id === winnerId);
+  try {
+    await apiFetch(`/api/winners/${winnerId}/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claim_status: "not_received" }),
+    });
+    await loadWinners();
+    showToast(`📦 บันทึกว่า ${w?.full_name || "ผู้โชคดี"} ยังไม่ได้มารับรางวัล`);
+  } catch (err) {
+    showToast(err.message || "บันทึกไม่สำเร็จ", true);
+  }
 }
 
 async function confirmUnclaimedPickup(winnerId, btnEl) {
