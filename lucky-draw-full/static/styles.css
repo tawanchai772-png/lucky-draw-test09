@@ -2855,3 +2855,43 @@ body.theme-midnight-champagne {
   .unclaimed-row-actions { min-width: 112px; }
   .unclaimed-page .unclaimed-table-wrap { max-height: none; }
 }
+
+
+/* ==================== WELCOME ACTIONS (same look as the reward card) ==================== */
+.wl-action {
+  position: relative; display: flex; align-items: center; gap: 14px; width: 100%;
+  padding: 16px 18px; border-radius: 18px; border: 1px solid rgba(255,255,255,.22);
+  color: #fff; font: inherit; text-align: left; cursor: pointer; overflow: hidden;
+  box-shadow: 0 10px 24px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35);
+  transition: transform .18s, box-shadow .18s, filter .18s;
+}
+.wl-action::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,255,255,.18), transparent 55%); pointer-events: none; }
+.wl-action:hover { transform: translateY(-3px); box-shadow: 0 16px 34px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.4); filter: brightness(1.06); }
+.wl-action:active { transform: translateY(1px) scale(.99); }
+.wl-gold   { background: linear-gradient(135deg, #ffd94a, #c99a1d); color: #1a1205; }
+.wl-red    { background: linear-gradient(135deg, #ef4456, #9f1020); }
+.wl-sky    { background: linear-gradient(135deg, #38bdf8, #1d4ed8); }
+.wl-violet { background: linear-gradient(135deg, #a78bfa, #6d28d9); }
+.wl-icon {
+  width: 46px; height: 46px; flex-shrink: 0; display: grid; place-items: center; font-size: 1.4rem;
+  border-radius: 14px; background: rgba(255,255,255,.22);
+  box-shadow: inset 0 2px 4px rgba(255,255,255,.45), inset 0 -3px 6px rgba(0,0,0,.25), 0 6px 14px rgba(0,0,0,.3);
+  filter: drop-shadow(0 2px 2px rgba(0,0,0,.35));
+}
+.wl-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; position: relative; z-index: 1; }
+.wl-text strong { font-size: 1.02rem; font-weight: 800; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+.wl-text small { font-size: .82rem; opacity: .85; }
+.wl-arrow { font-size: 1.3rem; font-weight: 800; position: relative; z-index: 1; transition: transform .18s; }
+.wl-action:hover .wl-arrow { transform: translateX(5px); }
+
+/* ==================== 3D BUTTONS AND ICONS (all buttons) ==================== */
+.btn {
+  box-shadow: 0 6px 0 rgba(0,0,0,.28), 0 10px 20px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.35);
+  text-shadow: 0 1px 1px rgba(0,0,0,.25);
+  transition: transform .12s, box-shadow .12s, filter .12s;
+}
+.btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 0 rgba(0,0,0,.28), 0 14px 26px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.4); }
+.btn:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,.28), 0 4px 10px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.2); }
+.btn:disabled { opacity: .55; box-shadow: none; }
+.tab-btn { box-shadow: 0 5px 0 rgba(0,0,0,.25), 0 8px 16px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.3); }
+.tab-btn.active, .tab-btn[aria-selected="true"] { box-shadow: 0 3px 0 rgba(0,0,0,.25), 0 6px 14px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.35); transform: translateY(2px); }

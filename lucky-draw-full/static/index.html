@@ -26,17 +26,17 @@
         </div>
 
         <div class="welcome-actions">
-          <button type="button" class="btn btn-gold btn-lg" onclick="enterSystemFromWelcome('admin')">
-            🚀 เริ่มต้นใช้งานระบบ (จัดการข้อมูล)
+          <button type="button" class="wl-action wl-gold" onclick="enterSystemFromWelcome('admin')">
+            <span class="wl-icon">🚀</span><span class="wl-text"><strong>เริ่มต้นใช้งานระบบ</strong><small>จัดการข้อมูล รายชื่อ และรางวัล</small></span><span class="wl-arrow">→</span>
           </button>
-          <button type="button" class="btn btn-red btn-lg" onclick="enterSystemFromWelcome('presentation')">
-            🎬 เข้าสู่หน้าจอโปรเจกเตอร์ทันที
+          <button type="button" class="wl-action wl-red" onclick="enterSystemFromWelcome('presentation')">
+            <span class="wl-icon">🎬</span><span class="wl-text"><strong>เข้าสู่หน้าจอโปรเจกเตอร์</strong><small>เปิดจอสุ่มรางวัลทันที</small></span><span class="wl-arrow">→</span>
           </button>
-          <button type="button" class="btn btn-scan-lens btn-lg" onclick="openQrScannerModal()">
-            📷 สแกน QR เชื่อมต่อมือถือ
+          <button type="button" class="wl-action wl-sky" onclick="openQrScannerModal()">
+            <span class="wl-icon">📷</span><span class="wl-text"><strong>สแกน QR เชื่อมต่อมือถือ</strong><small>ใช้มือถือเป็นรีโมท</small></span><span class="wl-arrow">→</span>
           </button>
-          <button type="button" class="btn btn-remote-ctrl btn-lg" onclick="openRemoteQrModal()">
-            📱 รีโมทมือถือ (QR Code)
+          <button type="button" class="wl-action wl-violet" onclick="openRemoteQrModal()">
+            <span class="wl-icon">📱</span><span class="wl-text"><strong>รีโมทมือถือ (QR Code)</strong><small>แสดง QR ให้ผู้สุ่มสแกน</small></span><span class="wl-arrow">→</span>
           </button>
         </div>
 
@@ -51,28 +51,6 @@
         </button>
       </section>
 
-      <section class="welcome-guide-grid">
-        <div class="welcome-guide-card step-import">
-          <div class="welcome-guide-icon">📥</div>
-          <div class="welcome-guide-title">1. นำเข้ารายชื่อ & รูปภาพ</div>
-          <div class="welcome-guide-desc">นำเข้าจาก Excel, CSV หรือเชื่อม Google Sheets พร้อมอัปเดตรูปภาพจาก Google Drive อัตโนมัติ</div>
-        </div>
-        <div class="welcome-guide-card step-prize">
-          <div class="welcome-guide-icon">🎁</div>
-          <div class="welcome-guide-title">2. ตั้งค่ารางวัล & โควตา</div>
-          <div class="welcome-guide-desc">แยกรางวัลใหญ่ (Grand Prize) และรางวัลทั่วไป ตั้งจำนวนสูงสุดไว้ล่วงหน้า เพิ่มจำนวนได้ที่หลังบ้านเท่านั้น</div>
-        </div>
-        <div class="welcome-guide-card step-remote">
-          <div class="welcome-guide-icon">📱</div>
-          <div class="welcome-guide-title">3. รีโมทกดสุ่มผ่านมือถือ</div>
-          <div class="welcome-guide-desc">สแกน QR Code จากหน้าจอหลักเพื่อเปิดปุ่ม START บนมือถือ กดปุ๊บจอใหญ่หมุนพร้อมกันทันที</div>
-        </div>
-        <div class="welcome-guide-card step-stage">
-          <div class="welcome-guide-icon">🎬</div>
-          <div class="welcome-guide-title">4. จับรางวัล & ประกาศผล</div>
-          <div class="welcome-guide-desc">โชว์รายชื่อผู้โชคดีฝั่งซ้าย-ขวา พร้อมเอฟเฟกต์พลุ ระบบจับใหม่กรณีไม่อยู่ และส่งออกประวัติเป็น Excel</div>
-        </div>
-      </section>
     </div>
   </div>
 
@@ -435,19 +413,12 @@
       </section>
   <!-- TAB: UNCLAIMED WINNERS -->
   <section id="tab-unclaimed" class="panel hidden unclaimed-page">
-    <div class="unclaimed-page-hero">
-      <div>
-        <div class="unclaimed-eyebrow">🎊 NEW YEAR REWARD CENTER</div>
-        <h2 class="panel-title">📦 รายชื่อผู้โชคดีรอรับรางวัล</h2>
-        <p class="unclaimed-modal-sub">รายชื่อจะอัปเดตอัตโนมัติเมื่อมีการสุ่มรางวัลใหม่ • ทำเครื่องหมายสถานะได้จากหน้านี้</p>
-      </div>
-      <div class="unclaimed-live-pill"><span></span> LIVE UPDATE</div>
-    </div>
       <div class="modal-header unclaimed-modal-header">
         <div>
           <h3 class="modal-title">📦 รายชื่อผู้โชคดีรอรับรางวัล <span id="unclaimedModalCount" class="badge badge-red" style="margin-left:6px;">0 คน</span></h3>
           <div class="unclaimed-modal-sub">แสดงรายชื่อผู้โชคดีที่ยังไม่ได้รับของรางวัล — กดยืนยันเพื่อบันทึกการรับรางวัลลงระบบทันที</div>
         </div>
+        <div class="unclaimed-live-pill"><span></span> LIVE UPDATE</div>
       </div>
       <div class="unclaimed-toolbar">
         <div class="unclaimed-filter-pills">
