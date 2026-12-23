@@ -1543,6 +1543,51 @@ body.theme-light-modern .remote-status-badge.ready {
   background: rgba(255, 215, 0, 0.16);
   border-color: #ffd700;
 }
+
+.welcome-unclaimed-entry {
+  width: min(720px, 100%);
+  margin: 16px auto 0;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  color: #fff7d6;
+  background: linear-gradient(110deg, rgba(75, 35, 112, 0.96), rgba(113, 55, 145, 0.88) 52%, rgba(120, 77, 24, 0.92));
+  border: 1px solid rgba(255, 215, 105, 0.62);
+  border-radius: 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.welcome-unclaimed-entry:hover {
+  transform: translateY(-2px);
+  border-color: #ffe08a;
+  box-shadow: 0 14px 34px rgba(132, 75, 190, 0.28), 0 0 0 3px rgba(255, 215, 105, 0.08);
+}
+.welcome-unclaimed-icon {
+  width: 48px; height: 48px; flex: 0 0 48px;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  background: rgba(255, 215, 105, 0.15);
+  font-size: 1.8rem;
+}
+.welcome-unclaimed-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+.welcome-unclaimed-copy strong { font-size: 1rem; font-weight: 900; color: #ffe39a; }
+.welcome-unclaimed-copy small { font-size: .82rem; line-height: 1.45; color: #eee2ff; }
+.welcome-unclaimed-count {
+  flex: 0 0 auto; padding: 7px 11px; border-radius: 999px;
+  background: rgba(20, 14, 31, .46); border: 1px solid rgba(255, 224, 138, .35);
+  color: #ffe08a; font-size: .82rem; font-weight: 800; white-space: nowrap;
+}
+.welcome-unclaimed-arrow { flex: 0 0 auto; color: #fff; font-size: .84rem; font-weight: 800; white-space: nowrap; }
+.welcome-unclaimed-arrow b { color: #ffe08a; font-size: 1.1rem; margin-left: 4px; }
+@media (max-width: 600px) {
+  .welcome-unclaimed-entry { padding: 13px; gap: 10px; flex-wrap: wrap; }
+  .welcome-unclaimed-copy { flex-basis: calc(100% - 64px); }
+  .welcome-unclaimed-count { margin-left: 58px; }
+  .welcome-unclaimed-arrow { margin-left: auto; }
+}
 @media (max-width: 600px) {
   .welcome-actions {
     grid-template-columns: 1fr;

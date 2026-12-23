@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261221b" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261223a" />
 </head>
 <body class="theme-christmas">
   <!-- ==================== WELCOME LANDING SCREEN ==================== -->
@@ -39,6 +39,16 @@
             📱 รีโมทมือถือ (QR Code)
           </button>
         </div>
+
+        <button type="button" class="welcome-unclaimed-entry" onclick="openUnclaimedFromWelcome()">
+          <span class="welcome-unclaimed-icon">📦</span>
+          <span class="welcome-unclaimed-copy">
+            <strong>รายชื่อผู้โชคดีรอรับรางวัล</strong>
+            <small>ติดตามผู้โชคดีที่ยังไม่ได้รับของรางวัล และบันทึกสถานะการรับได้ทันที</small>
+          </span>
+          <span class="welcome-unclaimed-count" id="welcomeUnclaimedCount">0 คนรอรับ</span>
+          <span class="welcome-unclaimed-arrow">เปิดรายการ <b>→</b></span>
+        </button>
       </section>
 
       <section class="welcome-guide-grid">
@@ -1086,6 +1096,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-  <script src="/static/app.js?v=20261221c"></script>
+  <script src="/static/app.js?v=20261223a"></script>
 </body>
 </html>

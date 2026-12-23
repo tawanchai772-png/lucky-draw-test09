@@ -210,6 +210,8 @@ function openLoginModal() {
   setTimeout(() => inp && inp.focus(), 50);
 }
 
+let pendingWelcomeAdminTab = null;
+
 async function submitLogin() {
   const inp = document.getElementById("loginPassword");
   const err = document.getElementById("loginError");
@@ -227,6 +229,11 @@ async function submitLogin() {
     await Promise.all([loadParticipants(), loadGsSyncStatus()]).catch(() => {});
     updateWelcomeSummary();
     switchMode("admin");
+    if (pendingWelcomeAdminTab) {
+      const nextTab = pendingWelcomeAdminTab;
+      pendingWelcomeAdminTab = null;
+      switchTab(nextTab);
+    }
   } catch (e) {
     if (err) {
       err.textContent = e.message;
@@ -432,6 +439,19 @@ function enterSystemFromWelcome(targetMode) {
   switchMode(targetMode || "admin");
 }
 
+// Open the standalone reward-tracking page from the public landing screen.
+// Keep the existing admin password protection; return to this page after login.
+function openUnclaimedFromWelcome() {
+  pendingWelcomeAdminTab = "unclaimed";
+  if (!canUseAdmin()) {
+    openLoginModal();
+    return;
+  }
+  pendingWelcomeAdminTab = null;
+  switchMode("admin");
+  switchTab("unclaimed");
+}
+
 function updateWelcomeSummary() {
   const s = appState.settings || {};
   const evEl = document.getElementById("welcomeEventName");
@@ -453,6 +473,11 @@ function updateWelcomeSummary() {
   if (pEl) pEl.textContent = String((appState.participants || []).length);
   if (prEl) prEl.textContent = String((appState.prizes || []).length);
   if (wEl) wEl.textContent = String((appState.winners || []).filter((w) => (w.status || "won") === "won").length);
+  const unclaimedEl = document.getElementById("welcomeUnclaimedCount");
+  if (unclaimedEl) {
+    const pending = (appState.winners || []).filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length;
+    unclaimedEl.textContent = `${pending} คนรอรับ`;
+  }
 }
 
 function switchMode(mode, opts = {}) {
@@ -465,6 +490,7 @@ function switchMode(mode, opts = {}) {
   const admin = document.getElementById("adminMode");
   const pres = document.getElementById("presentationMode");
   if (mode === "welcome") {
+    stopUnclaimedLiveRefresh();
     admin?.classList.add("hidden");
     pres?.classList.add("hidden");
     welcome?.classList.remove("hidden");
@@ -1782,7 +1808,10 @@ async function loadWinners() {
   renderPresentationWinners();
   renderUnclaimedTable();
   const unclaimedCount = document.getElementById("tabUnclaimedCount");
-  if (unclaimedCount) unclaimedCount.textContent = String(list.filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length);
+  const openCount = list.filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length;
+  if (unclaimedCount) unclaimedCount.textContent = String(openCount);
+  const welcomeCount = document.getElementById("welcomeUnclaimedCount");
+  if (welcomeCount) welcomeCount.textContent = `${openCount} คนรอรับ`;
 }
 
 function getFilteredHistoryWinners() {
