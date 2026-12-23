@@ -244,6 +244,7 @@ async function submitLoginInline() {
     inp.value = "";
     err?.classList.add("hidden");
     updateAuthUI();
+    showSaveFx("เข้าสู่ระบบผู้ดูแลแล้ว");
     switchMode("admin");
   } catch (e) {
     if (err) {
@@ -279,6 +280,7 @@ async function submitLogin() {
     appState.auth.authenticated = true;
     updateAuthUI();
     closeModal("loginModal");
+    showSaveFx("เข้าสู่ระบบผู้ดูแลแล้ว");
     await Promise.all([loadParticipants(), loadGsSyncStatus()]).catch(() => {});
     updateWelcomeSummary();
     switchMode("admin");
@@ -304,7 +306,7 @@ async function logoutAdmin() {
   updateAuthUI();
   clearView();
   switchMode("welcome");
-  showToast("ออกจากระบบผู้ดูแลแล้ว");
+  showSaveFx("ออกจากระบบผู้ดูแลแล้ว");
 }
 
 /* -------------------- REMEMBER CURRENT SCREEN (refresh keeps the same page) -------------------- */
