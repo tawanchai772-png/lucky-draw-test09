@@ -58,6 +58,7 @@ REMOTE_STATE = {
     "winners": [],
     "prize_status": None,
     "spin_id": 0,
+    "cancel_id": 0,            # bumped when a spinning round is cancelled (stop button)
     "spin_started_at": 0.0,
     "data_rev": 0,             # bumped whenever back office changes winners/prizes
     "remote_last_seen": 0.0,
@@ -112,8 +113,16 @@ def refresh_remote_prize_snapshot() -> None:
 
 
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+ALLOWED_SOUND_EXTS = {".mp3", ".wav", ".ogg", ".m4a"}
+SOUND_DIR = UPLOAD_DIR / "sounds"
+MAX_SOUND_BYTES = 2 * 1024 * 1024
 
 DEFAULT_SETTINGS = {
+    "spin_seconds": 5,
+    "spin_sound": "tick",
+    "page_title": "",
+    "favicon_url": "",
+    "win_sound": "fanfare",
     "event_name": "งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569",
     "org_name": "องค์กรของคุณ (Your Organization)",
     "org_logo": "",
@@ -218,6 +227,8 @@ def init_db() -> None:
         except sqlite3.OperationalError:
             pass
         conn.execute("UPDATE prizes SET initial_quantity = quantity WHERE initial_quantity IS NULL")
+        conn.execute("UPDATE prizes SET prize_type = 'normal' WHERE prize_type != 'normal'")
+        conn.execute("UPDATE winners SET prize_type = 'normal' WHERE prize_type != 'normal'")
         deduplicate_participants_in_db(conn)
     finally:
         conn.close()
@@ -442,7 +453,7 @@ def fetch_google_sheets_tabular(gs_url: str) -> tuple[list[str], list[dict]]:
                 target_url,
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
             )
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=7) as resp:
                 final_url = resp.geturl() or ""
                 raw_bytes = resp.read()
         except urllib.error.HTTPError as e:
@@ -783,14 +794,17 @@ def get_eligible_participants(conn: sqlite3.Connection, prize_id: int, prize_typ
     """
     won_names = {
         (r["full_name"] or "").strip().lower()
-        for r in conn.execute("SELECT full_name FROM winners").fetchall()
+        for r in conn.execute(
+            "SELECT full_name FROM winners"
+        ).fetchall()
         if (r["full_name"] or "").strip()
     }
     rows = conn.execute(
         """
         SELECT p.* FROM participants p
         WHERE NOT EXISTS (
-            SELECT 1 FROM winners w WHERE w.participant_id = p.id
+            SELECT 1 FROM winners w
+            WHERE w.participant_id = p.id
         )
         ORDER BY p.id ASC
         """
@@ -825,6 +839,7 @@ OPERATOR_PREFIXES = (
     "/api/remote/select-prize",
     "/api/remote/start",
     "/api/remote/close-winner",
+    "/api/remote/cancel",
     "/api/draw/",
 )
 OP_COOKIE = "ld_op"
@@ -899,6 +914,9 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
     def _deny_if_not_operator(self, method: str, path: str) -> bool:
         if method != "POST" or not path.startswith(OPERATOR_PREFIXES):
             return False
+        remote_client = (self.headers.get("X-Remote-Client") or "").strip().lower()
+        if remote_client != "phone":
+            return False
         if self._is_operator():
             return False
         self._send_json({"error": "ต้องใส่รหัส PIN รีโมทก่อนจึงจะสั่งสุ่มได้", "need_pin": True}, status=401)
@@ -962,6 +980,11 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
             return False
         if method == "GET":
             return any(path == p or path.startswith(p + "/") or path.startswith(p + "?") for p in PROTECTED_READ_PATHS)
+        if method == "POST" and (
+            path == "/api/winners/claim-batch"
+            or (path.startswith("/api/winners/") and path.endswith("/claim"))
+        ):
+            return False
         return not path.startswith(PUBLIC_WRITE_PREFIXES)
 
     def _deny_if_not_admin(self, method: str, path: str) -> bool:
@@ -1183,7 +1206,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                         SELECT pr.*,
                                (SELECT COUNT(*) FROM winners w WHERE w.prize_id = pr.id AND COALESCE(w.status, 'won') = 'won') AS won_count
                         FROM prizes pr
-                        ORDER BY CASE WHEN pr.prize_type = 'grand' THEN 0 ELSE 1 END ASC, pr.sort_order ASC, pr.id ASC
+                        ORDER BY pr.sort_order ASC, pr.id ASC
                         """
                     ).fetchall()
                     prizes = []
@@ -1247,6 +1270,15 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 prize_id = (qs.get("prize_id", [""])[0] or "").strip()
                 conn = get_db_connection()
                 try:
+                    prize_rows = conn.execute("SELECT * FROM prizes").fetchall()
+                    prize_meta = {
+                        pr["id"]: {
+                            "image_path": (pr["image_path"] if "image_path" in pr.keys() and pr["image_path"] else ""),
+                            "quantity": pr["quantity"],
+                            "initial_quantity": (pr["initial_quantity"] if "initial_quantity" in pr.keys() and pr["initial_quantity"] else pr["quantity"]),
+                        }
+                        for pr in prize_rows
+                    }
                     rows = conn.execute("SELECT * FROM winners ORDER BY id DESC").fetchall()
                     winners = []
                     for r in rows:
@@ -1272,6 +1304,8 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                             "participant_id": r["participant_id"],
                             "prize_name": r["prize_name"],
                             "prize_type": r["prize_type"],
+                            "prize_image": prize_meta.get(r["prize_id"], {}).get("image_path", ""),
+                            "prize_quantity": prize_meta.get(r["prize_id"], {}).get("initial_quantity") or prize_meta.get(r["prize_id"], {}).get("quantity") or 0,
                             "employee_id": r["employee_id"] or "",
                             "full_name": r["full_name"],
                             "position": r["position"] or "",
@@ -1452,6 +1486,38 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
 
+            if path == "/api/remote/cancel":
+                # Stop button: cancel the round that is currently spinning, WITHOUT keeping its result.
+                with REMOTE_LOCK:
+                    st = REMOTE_STATE.get("status")
+                    round_winners = list(REMOTE_STATE.get("winners") or [])
+                ids = [w.get("winner_id") for w in round_winners if w.get("winner_id")]
+                if st != "spinning" or not ids:
+                    return self._send_json(
+                        {"error": "ไม่มีรอบที่กำลังหมุนอยู่ หรือประกาศผลไปแล้ว (ถ้าประกาศแล้วให้ใช้ปุ่ม 'ไม่อยู่ / จับใหม่' แทน)"},
+                        status=409,
+                    )
+                conn = get_db_connection()
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.executemany("DELETE FROM winners WHERE id = ?", [(i,) for i in ids])
+                    conn.execute("COMMIT")
+                except Exception as e:
+                    conn.execute("ROLLBACK")
+                    return self._send_json({"error": str(e)}, status=500)
+                finally:
+                    conn.close()
+                with REMOTE_LOCK:
+                    REMOTE_STATE["status"] = "ready"
+                    REMOTE_STATE["winners"] = []
+                    REMOTE_STATE["spin_candidates"] = []
+                    REMOTE_STATE["cancel_id"] = REMOTE_STATE.get("cancel_id", 0) + 1
+                refresh_remote_prize_snapshot()
+                with REMOTE_LOCK:
+                    REMOTE_STATE["version"] += 1
+                    REMOTE_STATE["updated_at"] = time.time()
+                return self._send_json(get_remote_snapshot())
+
             if path == "/api/remote/close-winner":
                 body = self._read_json_body()
                 next_status = body.get("status", "ready")
@@ -1563,17 +1629,21 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                                 new_rem = max(0, max_qty - new_won)
                                 # Build shared spin sequence for synchronized animation on projector & mobile
                                 cands = list(filtered_elig)
-                                spin_seq = [secrets.choice(cands) for _ in range(min(30, max(12, len(cands))))]
-                                if winner_payloads:
-                                    spin_seq.append({
-                                        "id": winner_payloads[0]["participant_id"],
-                                        "full_name": winner_payloads[0]["full_name"],
-                                        "position": winner_payloads[0]["position"],
-                                        "department": winner_payloads[0]["department"],
-                                        "employee_id": winner_payloads[0]["employee_id"],
-                                        "photo_path": winner_payloads[0]["photo_path"],
-                                        "extra_data": winner_payloads[0]["extra_data"],
-                                    })
+                                # Every eligible person once, shuffled (no repeats). The winners are chosen above, not here.
+                                _order = list(cands)
+                                secrets.SystemRandom().shuffle(_order)
+                                spin_seq = [
+                                    {
+                                        "id": c["id"],
+                                        "full_name": c["full_name"],
+                                        "position": c["position"],
+                                        "department": c["department"],
+                                        "employee_id": c["employee_id"],
+                                        "photo_path": c["photo_path"],
+                                        "extra_data": c["extra_data"],
+                                    }
+                                    for c in _order[:300]
+                                ]
                                 pr_obj = {
                                     "id": pr["id"],
                                     "name": pr["name"],
@@ -1614,6 +1684,25 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                     DRAW_LOCK.release()
                 return self._send_json(resp_data, status=resp_status)
 
+
+            if path == "/api/upload-sound":
+                ctype = self.headers.get("Content-Type", "")
+                raw = self._read_raw_body()
+                if "multipart/form-data" not in ctype:
+                    return self._send_json({"error": "ส่งไฟล์เสียงแบบ multipart เท่านั้น"}, status=400)
+                fields, files = parse_multipart(ctype, raw)
+                f = files.get("file")
+                if not f:
+                    return self._send_json({"error": "ไม่พบไฟล์เสียง"}, status=400)
+                ext = Path(f["filename"]).suffix.lower()
+                if ext not in ALLOWED_SOUND_EXTS:
+                    return self._send_json({"error": "รองรับเฉพาะไฟล์ MP3, WAV, OGG และ M4A"}, status=400)
+                if len(f["data"]) > MAX_SOUND_BYTES:
+                    return self._send_json({"error": "ไฟล์เสียงต้องมีขนาดไม่เกิน 2 MB"}, status=400)
+                SOUND_DIR.mkdir(parents=True, exist_ok=True)
+                name = f"{uuid.uuid4().hex}{ext}"
+                (SOUND_DIR / name).write_bytes(f["data"])
+                return self._send_json({"url": f"/uploads/sounds/{name}", "status": "saved", "timestamp": now_iso()})
 
             if path == "/api/upload-image":
                 ctype = self.headers.get("Content-Type", "")
@@ -1724,6 +1813,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 mapping = body.get("mapping") or {}
                 duplicate_mode = body.get("duplicate_mode", "skip")
                 replace_all = bool(body.get("replace_all"))
+                fast_photo_urls = body.get("fast_photo_urls", True) is not False
 
                 col_name = mapping.get("full_name", "")
                 col_pos = mapping.get("position", "")
@@ -1741,9 +1831,9 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 image_errors = 0
                 ts = now_iso()
 
-                # Pre-download unique image URLs in parallel so large imports never time out
+                # Either keep normalized direct photo URLs (instant) or download all unique URLs in parallel
                 unique_img_urls = []
-                if col_photo:
+                if col_photo and not fast_photo_urls:
                     seen_u = set()
                     for rec in records:
                         u = str(rec.get(col_photo, "")).strip()
@@ -1751,14 +1841,14 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                             seen_u.add(u)
                             unique_img_urls.append(u)
                 img_cache = {}
-                if unique_img_urls:
+                if unique_img_urls and not fast_photo_urls:
                     def _dl_one(u):
                         try:
                             return u, download_and_save_image(u, category="avatars")
                         except Exception:
                             return u, normalize_image_url(u)
-                    with ThreadPoolExecutor(max_workers=8) as pool:
-                        for u, local_u in pool.map(_dl_one, unique_img_urls[:150]):
+                    with ThreadPoolExecutor(max_workers=16) as pool:
+                        for u, local_u in pool.map(_dl_one, unique_img_urls):
                             img_cache[u] = local_u
 
                 try:
@@ -1776,7 +1866,9 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
 
                         local_photo = ""
                         if photo_url:
-                            if photo_url in img_cache:
+                            if fast_photo_urls:
+                                local_photo = normalize_image_url(photo_url) if photo_url.startswith(("http://", "https://")) else photo_url
+                            elif photo_url in img_cache:
                                 local_photo = img_cache[photo_url]
                             else:
                                 try:
@@ -1884,9 +1976,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
             if path == "/api/prizes":
                 body = self._read_json_body()
                 name = (body.get("name") or "").strip()
-                prize_type = body.get("prize_type", "normal")
-                if prize_type not in ("normal", "grand"):
-                    prize_type = "normal"
+                prize_type = "normal"  # one kind of prize only
                 quantity = max(1, int(body.get("quantity", 1)))
                 image_path = (body.get("image_path") or "").strip()
                 if image_path and image_path.startswith(("http://", "https://")):
@@ -1900,13 +1990,19 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 conn = get_db_connection()
                 ts = now_iso()
                 try:
+                    order_raw = body.get("sort_order")
+                    if order_raw in (None, ""):
+                        sort_order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM prizes").fetchone()[0]
+                    else:
+                        sort_order = max(1, int(order_raw))
                     cur = conn.execute(
                         """
-                        INSERT INTO prizes (name, prize_type, quantity, initial_quantity, image_path, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?)
+                        INSERT INTO prizes (name, prize_type, quantity, initial_quantity, image_path, sort_order, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (name, prize_type, quantity, quantity, image_path, ts),
+                        (name, prize_type, quantity, quantity, image_path, sort_order, ts),
                     )
+                    bump_data_rev()  # projector shows the new prize straight away, no refresh needed
                     return self._send_json({"id": cur.lastrowid, "status": "saved", "timestamp": ts}, status=201)
                 finally:
                     conn.close()
@@ -2038,6 +2134,35 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 finally:
                     DRAW_LOCK.release()
                 return self._send_json(resp_data, status=resp_status)
+
+            if path == "/api/winners/claim-batch":
+                body = self._read_json_body()
+                raw_ids = body.get("winner_ids") or []
+                claim = (body.get("claim_status") or "received").strip()
+                if claim not in ("pending", "received", "not_received"):
+                    return self._send_json({"error": "สถานะการรับของรางวัลไม่ถูกต้อง"}, status=400)
+                ids = []
+                for x in raw_ids:
+                    try:
+                        ids.append(int(x))
+                    except Exception:
+                        pass
+                if not ids:
+                    return self._send_json({"error": "กรุณาเลือกรายชื่ออย่างน้อย 1 รายการ"}, status=400)
+                conn = get_db_connection()
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    placeholders = ",".join("?" for _ in ids)
+                    cur = conn.execute(
+                        f"UPDATE winners SET claim_status = ? WHERE id IN ({placeholders})",
+                        [claim] + ids,
+                    )
+                    updated = cur.rowcount
+                    conn.execute("COMMIT")
+                finally:
+                    conn.close()
+                bump_data_rev()
+                return self._send_json({"status": "saved", "updated": updated, "claim_status": claim, "timestamp": now_iso()})
 
             if path.startswith("/api/winners/") and path.endswith("/claim"):
                 wid = int(path.split("/")[-2])
@@ -2324,11 +2449,15 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                                 w.get("won_at", ts),
                             ),
                         )
-                    for k, v in (body.get("settings") or {}).items():
-                        conn.execute(
-                            "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
-                            (k, json.dumps(v, ensure_ascii=False)),
-                        )
+                    # Appearance/settings (theme, event name, logo...) are restored ONLY when explicitly asked,
+                    # otherwise an old backup would overwrite the current look of the system.
+                    if body.get("restore_settings") is True:
+                        for k, v in (body.get("settings") or {}).items():
+                            if k in DEFAULT_SETTINGS:
+                                conn.execute(
+                                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
+                                    (k, json.dumps(v, ensure_ascii=False)),
+                                )
                     conn.execute("COMMIT")
                     bump_data_rev()
                     return self._send_json({"status": "saved", "timestamp": ts})
@@ -2358,12 +2487,18 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 try:
                     conn.execute("BEGIN IMMEDIATE")
                     for k, v in body.items():
+                        if k in ("spin_sound", "win_sound"):
+                            v = str(v)
+                            allowed_builtin = ("tick", "off") if k == "spin_sound" else ("fanfare", "off")
+                            if v not in allowed_builtin and not (v.startswith("/uploads/sounds/") and ".." not in v):
+                                v = allowed_builtin[0]
                         if k in DEFAULT_SETTINGS:
                             conn.execute(
                                 "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
                                 (k, json.dumps(v, ensure_ascii=False)),
                             )
                     conn.execute("COMMIT")
+                    bump_data_rev()  # projector picks up theme / spin-time changes immediately
                     return self._send_json({"settings": get_all_settings(conn), "status": "saved", "timestamp": ts})
                 except Exception as e:
                     conn.execute("ROLLBACK")
@@ -2417,9 +2552,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 name = (body.get("name") or "").strip()
                 if not name:
                     return self._send_json({"error": "กรุณาระบุชื่อรางวัล"}, status=400)
-                prize_type = body.get("prize_type", "normal")
-                if prize_type not in ("normal", "grand"):
-                    prize_type = "normal"
+                prize_type = "normal"  # one kind of prize only
                 quantity = max(1, int(body.get("quantity", 1)))
                 image_path = (body.get("image_path") or "").strip()
                 if image_path and image_path.startswith(("http://", "https://")):
@@ -2434,6 +2567,9 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                         "SELECT COUNT(*) FROM winners WHERE prize_id = ? AND COALESCE(status, 'won') = 'won'", (pr_id,)
                     ).fetchone()[0]
                     quantity = max(quantity, won_now, 1)
+                    order_raw = body.get("sort_order")
+                    if order_raw not in (None, ""):
+                        conn.execute("UPDATE prizes SET sort_order = ? WHERE id = ?", (max(1, int(order_raw)), pr_id))
                     conn.execute(
                         "UPDATE prizes SET name = ?, prize_type = ?, quantity = ?, image_path = ? WHERE id = ?",
                         (name, prize_type, quantity, image_path, pr_id),

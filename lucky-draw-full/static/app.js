@@ -21,12 +21,27 @@ const DEFAULT_PRIZE_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(
     );
 
 /* -------------------- PHONE-REMOTE PIN -------------------- */
-// Any request answered with {need_pin:true} (start / select prize / close winner / redraw) opens the PIN box.
+function isPhoneRemoteClient() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("mode") === "remote") return true;
+  const el = document.getElementById("remoteControlMode");
+  return !!(el && !el.classList.contains("hidden"));
+}
+
+// Phone remote requests carry X-Remote-Client: phone; 401 {need_pin:true} opens the PIN box only on the phone.
 (function installPinInterceptor() {
   const origFetch = window.fetch.bind(window);
-  window.fetch = async (...args) => {
-    const res = await origFetch(...args);
-    if (res.status === 401) {
+  window.fetch = async (input, init) => {
+    const opts = init ? { ...init } : {};
+    if (isPhoneRemoteClient() && typeof input === "string" && input.startsWith("/api/")) {
+      const headers = new Headers(opts.headers || {});
+      if (!headers.has("X-Remote-Client")) {
+        headers.set("X-Remote-Client", "phone");
+      }
+      opts.headers = headers;
+    }
+    const res = await origFetch(input, opts);
+    if (res.status === 401 && isPhoneRemoteClient()) {
       try {
         const d = await res.clone().json();
         if (d && d.need_pin) openPinModal();
@@ -36,7 +51,23 @@ const DEFAULT_PRIZE_IMG = "data:image/svg+xml;utf8," + encodeURIComponent(
   };
 })();
 
+function showPinGate() {
+  const gate = document.getElementById("remotePinInline");
+  if (!gate) return;
+  gate.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+  setTimeout(() => document.getElementById("remotePinInlineInput")?.focus(), 50);
+}
+function hidePinGate() {
+  document.getElementById("remotePinInline")?.classList.add("hidden");
+  document.body.style.overflow = "";
+}
+
 function openPinModal() {
+  if (remoteSync.isRemote) {
+    showPinGate();
+    return;
+  }
   const modal = document.getElementById("pinModal");
   if (!modal || !modal.classList.contains("hidden")) return;
   const inp = document.getElementById("pinInput");
@@ -75,8 +106,34 @@ async function submitPin() {
 async function checkRemotePinOnOpen() {
   try {
     const st = await fetch("/api/remote-auth/status").then((r) => r.json());
-    if (st.required && !st.authenticated) openPinModal();
+    if (st.required && !st.authenticated) showPinGate();
+    else hidePinGate();
   } catch (_) {}
+}
+
+async function submitPinInline() {
+  const inp = document.getElementById("remotePinInlineInput");
+  const err = document.getElementById("remotePinInlineError");
+  try {
+    const res = await fetch("/api/remote-auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: inp.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "PIN ไม่ถูกต้อง");
+    hidePinGate();
+    inp.value = "";
+    err?.classList.add("hidden");
+    showToast("✅ ยืนยันรหัสแล้ว เริ่มใช้งานได้เลย");
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    }
+    inp.value = "";
+    inp.focus();
+  }
 }
 
 // ----- back office: choose the PIN -----
@@ -263,6 +320,34 @@ function showToast(msg, isError = false) {
   window._toastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
 }
 
+let saveFxTimer = null;
+function showSaveFx(msg = "บันทึกเรียบร้อย") {
+  let el = document.getElementById("saveFx");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "saveFx";
+    el.className = "save-fx hidden";
+    el.innerHTML = `<div class="save-fx-card">
+      <svg viewBox="0 0 64 64" class="save-fx-check" aria-hidden="true">
+        <circle cx="32" cy="32" r="29"/><path d="M19 33 l9 9 l18 -20"/>
+      </svg>
+      <div class="save-fx-text"></div></div>`;
+    el.addEventListener("click", hideSaveFx);
+    document.body.appendChild(el);
+  }
+  el.querySelector(".save-fx-text").textContent = msg;
+  el.classList.remove("hidden", "show");
+  void el.offsetWidth;            // restart the animation
+  el.classList.add("show");
+  clearTimeout(saveFxTimer);
+  saveFxTimer = setTimeout(hideSaveFx, 1400);
+}
+function hideSaveFx() {
+  document.getElementById("saveFx")?.classList.add("hidden");
+}
+// live actions (spinning, heartbeat, login checks) must not pop up a save card
+const SAVE_FX_SKIP = /\/api\/(remote\/|draw\/|remote-auth\/|auth\/)|heartbeat|reveal/;
+
 async function apiFetch(url, options = {}) {
   const isMutation = options.method && options.method !== "GET";
   if (isMutation) setSaveStatus("saving", "กำลังบันทึก...");
@@ -274,11 +359,13 @@ async function apiFetch(url, options = {}) {
       if (res.status === 401 && data.need_login) {
         appState.auth.authenticated = false;
         updateAuthUI();
-        openLoginModal();
+        const inPres = !document.getElementById("presentationMode")?.classList.contains("hidden");
+        if (!inPres) openLoginModal();
       }
       throw new Error(data.error || `HTTP ${res.status}`);
     }
     if (isMutation) setSaveStatus("saved", "บันทึกสำเร็จ ✓");
+    if (isMutation && !SAVE_FX_SKIP.test(url)) showSaveFx("บันทึกเรียบร้อย");
     return data;
   } catch (err) {
     if (isMutation) setSaveStatus("error", "บันทึกไม่สำเร็จ ✕");
@@ -413,6 +500,9 @@ function switchMode(mode, opts = {}) {
 function switchTab(tabName) {
   saveView({ tab: tabName });
   if (tabName === "settings") loadRemotePin();
+  if (tabName === "history") loadWinners().catch(() => {});
+  if (tabName === "prizes") loadPrizes().catch(() => {});
+  if (tabName === "participants" && canUseAdmin()) loadParticipants().catch(() => {});
   document.querySelectorAll(".tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
@@ -422,11 +512,38 @@ function switchTab(tabName) {
 }
 
 function openModal(id) {
-  document.getElementById(id).classList.remove("hidden");
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove("hidden");
+  el.querySelector(".modal-box")?.scrollTo?.(0, 0);
 }
 function closeModal(id) {
-  document.getElementById(id).classList.add("hidden");
+  document.getElementById(id)?.classList.add("hidden");
 }
+
+// Modals live at the top level of the page so no header or panel can paint over them.
+function liftModalsToBody() {
+  document.querySelectorAll(".modal-backdrop").forEach((m) => {
+    if (m.parentElement !== document.body) document.body.appendChild(m);
+  });
+}
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", liftModalsToBody);
+} else {
+  liftModalsToBody();
+}
+// Escape closes the top-most open modal; clicking the dark area outside the box also closes it.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const open = [...document.querySelectorAll(".modal-backdrop:not(.hidden)")].pop();
+  if (open) open.classList.add("hidden");
+});
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (t && t.classList && t.classList.contains("modal-backdrop") && !t.hasAttribute("data-static")) {
+    t.classList.add("hidden");
+  }
+});
 
 function toggleFullscreen() {
   if (!document.fullscreenElement) {
@@ -442,6 +559,19 @@ async function loadSettings() {
   appState.settings = data.settings;
   applySettingsToUI();
   renderDisplayColumnsSelector();
+}
+
+const DEFAULT_FAVICON = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎁</text></svg>";
+const DEFAULT_PAGE_TITLE = "ระบบสุ่มจับรางวัลปีใหม่ | New Year Lucky Draw";
+function applyBrowserTabIdentity(s) {
+  document.title = (s && s.page_title) || DEFAULT_PAGE_TITLE;
+  let link = document.querySelector("link[rel='icon']");
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = "icon";
+    document.head.appendChild(link);
+  }
+  link.href = (s && s.favicon_url) || DEFAULT_FAVICON;
 }
 
 function applySettingsToUI() {
@@ -475,9 +605,20 @@ function applySettingsToUI() {
   document.getElementById("setOrgName").value = s.org_name || "";
   document.getElementById("setThemeColor").value = s.theme_color || "gold-black";
   document.getElementById("setAnimSpeed").value = s.animation_speed || "normal";
+  const spinSel = document.getElementById("setSpinSeconds");
+  if (spinSel) spinSel.value = String(s.spin_seconds || 5);
+  const drawSpin = document.getElementById("drawSpinSelect");
+  if (drawSpin) drawSpin.value = String(s.spin_seconds || 5);
   document.getElementById("setOrgLogo").value = s.org_logo || "";
   document.getElementById("setBgImage").value = s.bg_image || "";
+  document.getElementById("setPageTitle").value = s.page_title || "";
+  document.getElementById("setFavicon").value = s.favicon_url || "";
+  applyBrowserTabIdentity(s);
   document.getElementById("setSoundEnabled").checked = !!s.sound_enabled;
+  if (String(s.spin_sound || "").startsWith("/uploads/")) addSoundOption("setSpinSound", s.spin_sound, "🎵 เสียงที่อัปโหลด");
+  if (String(s.win_sound || "").startsWith("/uploads/")) addSoundOption("setWinSound", s.win_sound, "🎵 เสียงที่อัปโหลด");
+  document.getElementById("setSpinSound").value = s.spin_sound || "tick";
+  document.getElementById("setWinSound").value = s.win_sound || "fanfare";
   document.getElementById("setFireworksEnabled").checked = !!s.fireworks_enabled;
   document.getElementById("setConfettiEnabled").checked = !!s.confetti_enabled;
   document.getElementById("setShowPhotos").checked = s.show_photos !== false;
@@ -491,9 +632,14 @@ async function saveSettings() {
     org_name: document.getElementById("setOrgName").value.trim(),
     theme_color: document.getElementById("setThemeColor").value,
     animation_speed: document.getElementById("setAnimSpeed").value,
+    spin_seconds: Number(document.getElementById("setSpinSeconds")?.value) || 5,
     org_logo: document.getElementById("setOrgLogo").value.trim(),
     bg_image: document.getElementById("setBgImage").value.trim(),
+    page_title: document.getElementById("setPageTitle").value.trim(),
+    favicon_url: document.getElementById("setFavicon").value.trim(),
     sound_enabled: document.getElementById("setSoundEnabled").checked,
+    spin_sound: document.getElementById("setSpinSound").value,
+    win_sound: document.getElementById("setWinSound").value,
     fireworks_enabled: document.getElementById("setFireworksEnabled").checked,
     confetti_enabled: document.getElementById("setConfettiEnabled").checked,
     show_photos: document.getElementById("setShowPhotos").checked,
@@ -533,6 +679,48 @@ async function uploadImageFile(file, category) {
   fd.append("category", category);
   const res = await apiFetch("/api/upload-image", { method: "POST", body: fd });
   return res.url;
+}
+
+async function uploadSoundFile(event, kind) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await apiFetch("/api/upload-sound", { method: "POST", body: fd });
+    const selId = kind === "spin" ? "setSpinSound" : "setWinSound";
+    addSoundOption(selId, res.url, `🎵 ${file.name}`);
+    document.getElementById(selId).value = res.url;
+    showToast("อัปโหลดเสียงสำเร็จ กดบันทึกการตั้งค่าเพื่อใช้งาน");
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    event.target.value = "";
+  }
+}
+
+function addSoundOption(selId, value, label) {
+  const sel = document.getElementById(selId);
+  if (!sel || [...sel.options].some((o) => o.value === value)) return;
+  const opt = document.createElement("option");
+  opt.value = value;
+  opt.textContent = label;
+  sel.appendChild(opt);
+}
+
+// uploaded sounds are played from their file; the built-in sounds stay as they are
+const customAudio = { spin: null, win: null };
+function playCustomSound(kind, url) {
+  try {
+    const abs = new URL(url, location.href).href;
+    if (!customAudio[kind] || customAudio[kind].src !== abs) {
+      customAudio[kind] = new Audio(url);
+      customAudio[kind].volume = 0.7;
+    }
+    const a = customAudio[kind];
+    a.currentTime = 0;
+    a.play().catch(() => {});
+  } catch (_) {}
 }
 
 async function uploadBrandingImage(event, targetInputId) {
@@ -737,9 +925,22 @@ async function previewFileImport() {
   }
 }
 
+function showSavingModal(title, desc) {
+  const t = document.getElementById("savingProgressTitle");
+  const d = document.getElementById("savingProgressDesc");
+  if (t) t.textContent = title || "กำลังบันทึกข้อมูล...";
+  if (d) d.textContent = desc || "กรุณารอสักครู่ อย่าเพิ่งปิดหน้าต่างนี้";
+  openModal("savingProgressModal");
+}
+
+function hideSavingModal() {
+  closeModal("savingProgressModal");
+}
+
 async function previewSheetsImport() {
   const url = document.getElementById("googleSheetsUrl").value.trim();
   if (!url) return showToast("กรุณาวางลิงก์ Google Sheets", true);
+  showSavingModal("📥 กำลังดึงข้อมูลจาก Google Sheets...", "ระบบกำลังเชื่อมต่อและอ่านรายชื่อจากชีต กรุณารอสักครู่");
   try {
     const data = await apiFetch("/api/import/preview", {
       method: "POST",
@@ -749,6 +950,8 @@ async function previewSheetsImport() {
     showImportPreview(data);
   } catch (err) {
     showToast(err.message, true);
+  } finally {
+    hideSavingModal();
   }
 }
 
@@ -794,6 +997,14 @@ async function commitImport() {
   if (!mapping.full_name) {
     return showToast("กรุณาเลือกคอลัมน์สำหรับ ชื่อ-นามสกุล", true);
   }
+  const totalCount = (appState.importPreview.records || []).length;
+  const fastPhoto = document.getElementById("importFastPhotoUrls")?.checked !== false;
+  showSavingModal(
+    `💾 กำลังบันทึกรายชื่อ ${totalCount} รายการ...`,
+    fastPhoto
+      ? "กำลังบันทึกข้อมูลลงฐานข้อมูล (โหมดนำเข้าด่วน) กรุณารอสักครู่..."
+      : "กำลังดาวน์โหลดรูปภาพและบันทึกลงฐานข้อมูล อย่าเพิ่งปิดหน้าต่างนี้..."
+  );
   try {
     const res = await apiFetch("/api/import/commit", {
       method: "POST",
@@ -803,6 +1014,7 @@ async function commitImport() {
         mapping,
         duplicate_mode: document.getElementById("duplicateMode").value,
         replace_all: !!document.getElementById("importReplaceAll")?.checked,
+        fast_photo_urls: fastPhoto,
       }),
     });
     await loadParticipants();
@@ -813,6 +1025,8 @@ async function commitImport() {
     switchTab("participants");
   } catch (err) {
     showToast(err.message, true);
+  } finally {
+    hideSavingModal();
   }
 }
 
@@ -828,35 +1042,50 @@ async function loadPrizes() {
 }
 
 function renderAdminPrizes() {
-  const grid = document.getElementById("adminPrizeGrid");
+  const wrap = document.getElementById("adminPrizeGrid");
+  if (!wrap) return;
   if (!appState.prizes.length) {
-    grid.innerHTML = `<p style="color:var(--text-muted);">ยังไม่มีรายการรางวัล กด "+ เพิ่มรายการรางวัล" เพื่อเริ่มต้น</p>`;
+    wrap.innerHTML = `<div class="empty-state" style="padding:36px 16px;"><div class="empty-icon">🎁</div><p>ยังไม่มีรายการรางวัล กด "+ เพิ่มรายการรางวัล" เพื่อเริ่มต้น</p></div>`;
     return;
   }
-  const sorted = [...appState.prizes].sort((a, b) => (a.prize_type === "grand" ? 0 : 1) - (b.prize_type === "grand" ? 0 : 1));
-  grid.innerHTML = sorted
-    .map((pr) => {
-      const isGrand = pr.prize_type === "grand";
-      return `
-      <div class="prize-card ${isGrand ? "grand" : ""}">
-        <img class="prize-img" src="${escapeHtml(pr.image_path || DEFAULT_PRIZE_IMG)}" onerror="this.src=\x27${DEFAULT_PRIZE_IMG}\x27" alt="${escapeHtml(pr.name)}" />
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <span class="badge ${isGrand ? "badge-red" : "badge-gold"}">${isGrand ? "👑 GRAND PRIZE" : "🎁 รางวัลธรรมดา"}</span>
-          <span class="badge ${pr.remaining_count > 0 ? "badge-green" : ""}">เหลือ ${pr.remaining_count} / ${pr.quantity}</span>
-        </div>
-        <h3 style="font-size:1.15rem;font-weight:700;">${escapeHtml(pr.name)}</h3>
-        <div style="font-size:0.85rem;color:var(--text-muted);">ผู้มีสิทธิ์ลุ้นรางวัลนี้: ${pr.eligible_count} คน</div>
-        <div style="display:flex;gap:8px;margin-top:auto;flex-wrap:wrap;">
-          ${pr.remaining_count > 0
-            ? `<button class="btn btn-gold btn-sm" onclick="goDrawPrize(${pr.id})">🎲 สุ่มรางวัลนี้</button>`
-            : `<button class="btn btn-outline btn-sm" disabled title="สุ่มครบจำนวนแล้ว เพิ่มจำนวนได้ที่ปุ่มแก้ไข">✅ สุ่มครบแล้ว</button>`}
-          <button class="btn btn-outline btn-sm" onclick="openPrizeModal(${pr.id})">แก้ไข</button>
-          <button class="btn btn-red btn-sm" onclick="deletePrize(${pr.id})">ลบ</button>
-        </div>
-      </div>
-    `;
-    })
-    .join("");
+  const sorted = [...appState.prizes];  // already in display order from the server
+  wrap.innerHTML = `
+    <table>
+      <thead>
+        <tr>
+          <th style="width:52px;text-align:center;">#</th>
+          <th style="width:76px;text-align:center;">รูปภาพ</th>
+          <th>ชื่อรางวัล</th>
+          <th style="width:150px;text-align:center;">คงเหลือ / ทั้งหมด</th>
+          <th style="width:130px;text-align:center;">ผู้มีสิทธิ์</th>
+          <th style="width:170px;text-align:center;">จัดการ</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${sorted
+          .map((pr, idx) => {
+            return `
+            <tr>
+              <td style="text-align:center;">${idx + 1}</td>
+              <td style="text-align:center;">
+                <img class="prize-table-thumb" src="${escapeHtml(pr.image_path || DEFAULT_PRIZE_IMG)}" onerror="this.src='${DEFAULT_PRIZE_IMG}'" alt="${escapeHtml(pr.name)}" />
+              </td>
+              <td style="font-weight:700;font-size:1rem;">${escapeHtml(pr.name)}</td>
+              <td style="text-align:center;">
+                <span class="badge ${pr.remaining_count > 0 ? "badge-green" : ""}">${pr.remaining_count} / ${pr.quantity}</span>
+              </td>
+              <td style="text-align:center;">${pr.eligible_count} คน</td>
+              <td style="text-align:center;">
+                <div style="display:inline-flex;gap:6px;">
+                  <button class="btn btn-outline btn-sm" onclick="openPrizeModal(${pr.id})">✏️ แก้ไข</button>
+                  <button class="btn btn-red btn-sm" onclick="deletePrize(${pr.id})">🗑️ ลบ</button>
+                </div>
+              </td>
+            </tr>`;
+          })
+          .join("")}
+      </tbody>
+    </table>`;
 }
 
 let editingPrizeBaseQty = 1;
@@ -909,6 +1138,11 @@ function recalcPrizeQuantity() {
 
 function openPrizeModal(id = null) {
   document.getElementById("editPrizeId").value = id || "";
+  const ordEl = document.getElementById("prOrder");
+  if (ordEl) {
+    const cur = id ? appState.prizes.find((x) => x.id === id) : null;
+    ordEl.value = cur && cur.sort_order ? String(cur.sort_order) : "";
+  }
   const adjGroup = document.getElementById("prQtyAdjustGroup");
   const addedGroup = document.getElementById("prAddedQtyGroup");
   const deltaInp = document.getElementById("prQtyDelta");
@@ -959,7 +1193,8 @@ async function savePrize() {
   const id = document.getElementById("editPrizeId").value;
   const payload = {
     name: document.getElementById("prName").value.trim(),
-    prize_type: document.getElementById("prType").value,
+    prize_type: "normal",
+    sort_order: document.getElementById("prOrder")?.value.trim() || "",
     quantity: Number(document.getElementById("prQuantity").value) || 1,
     image_path: document.getElementById("prImagePath").value.trim(),
   };
@@ -1009,15 +1244,14 @@ function renderPresentationPrizes() {
       const isGrand = pr.prize_type === "grand";
       return `
       <div class="prize-card ${isGrand ? "grand" : ""}">
+        <h3 class="prize-card-name">${escapeHtml(pr.name)}</h3>
         <img class="prize-img" src="${escapeHtml(pr.image_path || DEFAULT_PRIZE_IMG)}" onerror="this.src=\x27${DEFAULT_PRIZE_IMG}\x27" alt="${escapeHtml(pr.name)}" />
-        <div style="display:flex;justify-content:space-between;align-items:center;">
-          <span class="badge ${isGrand ? "badge-red" : "badge-gold"}">${isGrand ? "👑 GRAND PRIZE" : "🎁 รางวัลธรรมดา"}</span>
+        <p class="prize-card-eligible">ผู้มีสิทธิ์: ${pr.eligible_count} คน</p>
+        <div class="prize-card-left">
           <span class="badge badge-green">เหลือ ${pr.remaining_count} / ${pr.quantity}</span>
         </div>
-        <h3 style="font-size:1.3rem;font-weight:800;">${escapeHtml(pr.name)}</h3>
-        <p style="font-size:0.9rem;color:var(--text-muted);">ผู้มีสิทธิ์: ${pr.eligible_count} คน</p>
         ${pr.remaining_count > 0
-          ? `<button class="btn ${isGrand ? "btn-red" : "btn-gold"} btn-lg" onclick="selectPrizeForDraw(${pr.id})">🎯 เลือกรางวัลนี้เพื่อสุ่ม</button>`
+          ? `<button class="btn btn-gold btn-lg" onclick="selectPrizeForDraw(${pr.id})">🎯 เลือกรางวัลนี้เพื่อสุ่ม</button>`
           : `<button class="btn btn-outline btn-lg" disabled>✅ สุ่มครบจำนวนแล้ว</button>`}
       </div>
     `;
@@ -1046,7 +1280,7 @@ async function selectPrizeForDraw(prizeId, skipRemoteSync = false) {
     document.getElementById("drawPhaseLabel").textContent = `ผู้มีสิทธิ์ลุ้นรางวัลนี้ทั้งหมด ${data.eligible_count} คน — กด START เพื่อเริ่มสุ่ม`;
     document.getElementById("drawAvatar").src = (data.prize && data.prize.image_path) ? data.prize.image_path : DEFAULT_PRIZE_IMG;
     document.getElementById("drawMetaChips").innerHTML = "";
-    document.getElementById("btnStartDraw").classList.remove("hidden");
+    document.getElementById("btnStartDraw").classList.remove("hidden"); document.getElementById("btnStartFromScreen").classList.remove("hidden");
     const noQuota = data.prize.remaining_count <= 0;
     applyDrawRemoteReadyUI(noQuota, data.eligible_count);
     const warnEl = document.getElementById("drawNoQuotaWarning");
@@ -1113,6 +1347,7 @@ function updateDrawBatchHint() {
 function backToPrizeSelect(skipRemoteSync = false) {
   saveView({ prizeId: null });
   stopDrawTimers();
+  hideDrawWheels();
   document.getElementById("presDrawView").classList.add("hidden");
   document.getElementById("presPrizeSelectView").classList.remove("hidden");
   loadPrizes();
@@ -1124,55 +1359,65 @@ function backToPrizeSelect(skipRemoteSync = false) {
 function stopDrawTimers() {
   clearInterval(appState.drawInterval);
   clearTimeout(appState.drawAutoTimer);
+  if (appState.drawRaf) cancelAnimationFrame(appState.drawRaf);
+  appState.drawRaf = null;
   appState.drawInterval = null;
   appState.drawAutoTimer = null;
   appState.isDrawing = false;
 }
 
 function renderPreviewPerson(person) {
+  if (!person) return;
   const wrap = document.getElementById("drawPersonWrap");
-  wrap.classList.add("fade-swap");
-  setTimeout(() => {
-    document.getElementById("drawAvatar").src = avatarUrl(person.photo_path);
-    const fnEl = document.getElementById("drawFullName");
+  const avatarEl = document.getElementById("drawAvatar");
+  const fnEl = document.getElementById("drawFullName");
+  const roleEl = document.getElementById("drawRole");
+  const metaEl = document.getElementById("drawMetaChips");
+  if (wrap) wrap.classList.remove("fade-swap");
+  if (avatarEl) {
+    const nextSrc = avatarUrl(person.photo_path);
+    if (avatarEl.getAttribute("src") !== nextSrc) avatarEl.src = nextSrc;
+  }
+  if (fnEl) {
     fnEl.classList.remove("waiting-remote", "ready-remote");
-    fnEl.textContent = person.full_name;
-    document.getElementById("drawRole").textContent = formatPersonSubtitle(person);
-
-    const chips = [];
-    if (person.employee_id) chips.push(`<span class="meta-chip">รหัส: ${escapeHtml(person.employee_id)}</span>`);
-    if (person.extra_data) {
-      let extraShown = 0;
-      for (const [k, v] of Object.entries(person.extra_data)) {
-        if (v && extraShown < 3 && ![person.full_name, person.position, person.department, person.employee_id].includes(v)) {
-          chips.push(`<span class="meta-chip">${escapeHtml(k)}: ${escapeHtml(v)}</span>`);
-          extraShown++;
-        }
-      }
-    }
-    document.getElementById("drawMetaChips").innerHTML = chips.join("");
-    wrap.classList.remove("fade-swap");
-  }, 220);
+    fnEl.textContent = person.full_name || "";
+  }
+  if (roleEl) roleEl.textContent = formatPersonSubtitle(person);
+  if (metaEl) metaEl.innerHTML = "";
 }
 
 /*
  * PART 1: Animation Preview (does NOT determine winner, does NOT mutate DB)
  * Each eligible participant is displayed for the configured duration (2/4/6/8s, default 4s).
  */
-function cancelLuckyDrawMidway() {
+async function cancelLuckyDrawMidway() {
   if (!appState.isDrawing) return;
-  appState.pendingWinner = null;
+  const btn = document.getElementById("btnStopAndPick");
+  if (btn) btn.disabled = true;
+  try {
+    const snap = await apiFetch("/api/remote/cancel", { method: "POST" });
+    remoteSync.lastCancelId = snap.cancel_id;
+    await onSpinCancelledOnProjector();
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(err.message, true);
+  }
+}
+
+async function onSpinCancelledOnProjector() {
   stopDrawTimers();
-  document.getElementById("btnStopAndPick").classList.add("hidden");
-  document.getElementById("btnStartDraw").classList.remove("hidden");
-  document.getElementById("drawBatchWrap")?.classList.remove("hidden");
-  document.getElementById("btnBackToPrizes").disabled = false;
-  document.getElementById("drawPhaseLabel").textContent = "ยกเลิกการสุ่มกลางคันแล้ว (ไม่มีการบันทึกผล)";
-  document.getElementById("drawAvatar").src = (appState.currentPrize && appState.currentPrize.image_path) ? appState.currentPrize.image_path : DEFAULT_PRIZE_IMG;
-  document.getElementById("drawFullName").textContent = "พร้อมสำหรับการสุ่ม";
-  document.getElementById("drawRole").textContent = "กด START เพื่อเริ่มสุ่มใหม่อีกครั้ง";
-  document.getElementById("drawMetaChips").innerHTML = "";
-  showToast("ยกเลิกการสุ่มกลางคัน — ระบบไม่ได้บันทึกผลรางวัล");
+  hideDrawWheels();
+  appState.isDrawing = false;
+  const btn = document.getElementById("btnStopAndPick");
+  if (btn) {
+    btn.classList.add("hidden");
+    btn.disabled = false;
+  }
+  showToast("🛑 หยุดการสุ่มรอบนี้แล้ว (ไม่บันทึกผล)");
+  try {
+    await Promise.all([loadWinners(), loadPrizes()]);
+  } catch (_) {}
+  if (appState.currentPrize) await selectPrizeForDraw(appState.currentPrize.id, true);
 }
 
 async function startLuckyDraw() {
@@ -1186,6 +1431,8 @@ async function startLuckyDraw() {
   }
   const batchSize = Math.min(maxN, Math.max(1, parseInt(document.getElementById("drawBatchInput")?.value, 10) || 1));
   const btnStart = document.getElementById("btnStartDraw");
+  const btnFs = document.getElementById("btnStartFromScreen");
+  if (btnFs) btnFs.disabled = true;
   if (btnStart) btnStart.disabled = true;
   try {
     const snap = await apiFetch("/api/remote/start", {
@@ -1200,6 +1447,7 @@ async function startLuckyDraw() {
     handlePresentationRemoteSnapshot(snap);
   } catch (err) {
     if (btnStart) btnStart.disabled = false;
+    if (btnFs) btnFs.disabled = false;
     showToast(err.message, true);
   }
 }
@@ -1232,14 +1480,22 @@ async function finalizeLuckyDrawNow() {
     appState.isDrawing = false;
     document.getElementById("btnStopAndPick").disabled = false;
     document.getElementById("btnStopAndPick").classList.add("hidden");
-    document.getElementById("btnStartDraw").classList.remove("hidden");
+    document.getElementById("btnStartDraw").classList.remove("hidden"); document.getElementById("btnStartFromScreen").classList.remove("hidden");
     document.getElementById("btnBackToPrizes").disabled = false;
     showToast(err.message, true);
   }
 }
 
 /* -------------------- WINNER ANNOUNCEMENT & FX -------------------- */
+let announceCardTimers = [];
 function showWinnerAnnouncement(winnersList, prizeStatus) {
+  // Clear everything left over from the previous announcement (cards and their pending timers)
+  announceCardTimers.forEach(clearTimeout);
+  announceCardTimers = [];
+  const grid = document.getElementById("winMultiRow");
+  if (grid) {
+    grid.innerHTML = "";
+  }
   currentRoundWinners = [...winnersList];
   const displayList = currentRoundWinners;
   pendingRedrawSlots = [];
@@ -1259,6 +1515,8 @@ function showWinnerAnnouncement(winnersList, prizeStatus) {
   if (displayList.length === 1) {
     singleWrap.classList.remove("hidden");
     multiRow.classList.add("hidden");
+    multiRow.style.display = "none";
+    multiRow.innerHTML = "";
     singleRedrawBtn.classList.remove("hidden");
     singleRedrawBtn.dataset.winnerId = String(first.winner_id || "");
     document.getElementById("winAvatar").src = avatarUrl(first.photo_path);
@@ -1270,17 +1528,22 @@ function showWinnerAnnouncement(winnersList, prizeStatus) {
   } else {
     singleWrap.classList.add("hidden");
     singleRedrawBtn.classList.remove("hidden");
-    multiRow.classList.remove("hidden");
+    multiRow.classList.remove("hidden", "winners-tier-sm", "winners-tier-md", "winners-tier-lg", "winners-tier-xl");
+    multiRow.style.display = "";
+    if (displayList.length <= 4) multiRow.classList.add("winners-tier-sm");
+    else if (displayList.length <= 8) multiRow.classList.add("winners-tier-md");
+    else if (displayList.length <= 12) multiRow.classList.add("winners-tier-lg");
+    else multiRow.classList.add("winners-tier-xl");
     multiRow.innerHTML = "";
     displayList.forEach((w, idx) => {
-      setTimeout(() => {
+      announceCardTimers.push(setTimeout(() => {
         const card = document.createElement("div");
         card.className = "winner-mini-card";
         card.id = `win-card-${w.winner_id}`;
         card.innerHTML = buildMiniCardHtml(w, idx + 1);
         multiRow.appendChild(card);
         playTickSound();
-      }, idx * 280);
+      }, idx * 280));
     });
   }
 
@@ -1433,12 +1696,20 @@ function startCelebrationFX() {
 }
 
 /* -------------------- WEB AUDIO API SOUND EFFECTS -------------------- */
+let tickAudioCtx = null;
 function playTickSound() {
-  if (!appState.settings.sound_enabled) return;
+  if (!appState.settings || !appState.settings.sound_enabled) return;
+  if (appState.settings.spin_sound === "off") return;
+  if (String(appState.settings.spin_sound || "").startsWith("/uploads/")) {
+    playCustomSound("spin", appState.settings.spin_sound);
+    return;
+  }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!tickAudioCtx) tickAudioCtx = new AudioCtx();
+    if (tickAudioCtx.state === "suspended") tickAudioCtx.resume().catch(() => {});
+    const ctx = tickAudioCtx;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "triangle";
@@ -1449,11 +1720,16 @@ function playTickSound() {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.13);
-  } catch {}
+  } catch (_) {}
 }
 
 function playFanfareSound() {
   if (!appState.settings.sound_enabled) return;
+  if (appState.settings.win_sound === "off") return;
+  if (String(appState.settings.win_sound || "").startsWith("/uploads/")) {
+    playCustomSound("win", appState.settings.win_sound);
+    return;
+  }
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -1478,8 +1754,10 @@ function playFanfareSound() {
 async function loadWinners() {
   // Always load the full list: the projector side lists must not depend on the history search filters
   const data = await apiFetch("/api/winners");
-  appState.winners = data.winners;
-  document.getElementById("tabWinnerCount").textContent = data.total;
+  const list = Array.isArray(data && data.winners) ? data.winners : [];
+  appState.winners = list;
+  const countEl = document.getElementById("tabWinnerCount");
+  if (countEl) countEl.textContent = String(typeof data?.total === "number" ? data.total : list.length);
   renderWinnersTable();
   renderPresentationWinners();
 }
@@ -1520,21 +1798,28 @@ function renderPresentationWinners() {
 
   if (grandCnt) grandCnt.textContent = String(grands.length);
   if (normalCnt) normalCnt.textContent = String(normals.length);
+  const unclaimedBadge = document.getElementById("presUnclaimedBadge");
+  if (unclaimedBadge) unclaimedBadge.textContent = String(active.length);
 
   const renderItems = (list, emptyText) => {
     if (!list.length) {
-      return `<div style="text-align:center;color:var(--text-muted);font-size:0.85rem;padding:18px 8px;">${emptyText}</div>`;
+      return `<div style="text-align:center;color:var(--text-muted);font-size:0.95rem;padding:22px 10px;">${emptyText}</div>`;
     }
     return list
       .map((w) => {
         const sub = formatPersonSubtitle(w);
+        const emp = w.employee_id ? `รหัส: ${w.employee_id}` : "";
+        const details = [emp, sub].filter(Boolean).join(" • ");
+        const notRecTag = (w.claim_status || "pending") === "not_received"
+          ? ` <span class="pres-not-received-tag">ยังไม่ได้มารับ</span>`
+          : "";
         return `
         <div class="pres-side-item">
           <img src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" alt="" />
           <div style="min-width:0;flex:1;">
-            <div class="pres-side-name">${escapeHtml(w.full_name)}</div>
-            <div class="pres-side-prize">${escapeHtml(w.prize_name)}</div>
-            ${sub ? `<div class="pres-side-sub">${escapeHtml(sub)}</div>` : ""}
+            <div class="pres-side-name">${escapeHtml(w.full_name)}${notRecTag}</div>
+            <div class="pres-side-prize">🎁 ${escapeHtml(w.prize_name)}</div>
+            ${details ? `<div class="pres-side-sub">${escapeHtml(details)}</div>` : ""}
           </div>
         </div>`;
       })
@@ -1545,9 +1830,54 @@ function renderPresentationWinners() {
   normalEl.innerHTML = renderItems(normals, "ยังไม่มีรายชื่อผู้โชคดี");
 }
 
+function renderHistoryClaimSummary() {
+  const box = document.getElementById("historyClaimSummary");
+  if (!box) return;
+  const active = (appState.winners || []).filter((w) => w.status !== "absent");
+  if (!active.length) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  const byPrize = new Map();
+  for (const w of active) {
+    const key = w.prize_name || "รางวัล";
+    if (!byPrize.has(key)) {
+      byPrize.set(key, { name: key, type: w.prize_type, received: 0, not_received: 0, pending: 0 });
+    }
+    const item = byPrize.get(key);
+    const c = w.claim_status || "pending";
+    if (c === "received") item.received++;
+    else if (c === "not_received") item.not_received++;
+    else item.pending++;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = Array.from(byPrize.values())
+    .map((p) => `
+      <div class="claim-summary-card" onclick="filterHistoryByPrize('${escapeHtml(p.name).replace(/'/g, "\'")}')" title="คลิกเพื่อกรองดูเฉพาะรางวัลนี้">
+        <div class="claim-summary-title">${p.type === "grand" ? "👑 " : "🎁 "}${escapeHtml(p.name)}</div>
+        <div class="claim-summary-counts">
+          <span style="color:#16a34a;">รับแล้ว ${p.received}</span> /
+          <span style="color:#dc2626;">ยังไม่มารับ ${p.not_received}</span> /
+          <span style="color:#d97706;">รอ ${p.pending}</span>
+        </div>
+      </div>
+    `)
+    .join("");
+}
+
+function filterHistoryByPrize(prizeName) {
+  const inp = document.getElementById("historySearch");
+  if (inp) {
+    inp.value = inp.value === prizeName ? "" : prizeName;
+    renderWinnersTable();
+  }
+}
+
 function renderWinnersTable() {
   const tbody = document.getElementById("historyTbody");
   renderPresentationWinners();
+  renderHistoryClaimSummary();
   const list = getFilteredHistoryWinners();
   if (!list.length) {
     tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:30px;">${
@@ -1585,7 +1915,6 @@ function renderWinnersTable() {
         <td>${idx + 1}</td>
         <td><img class="avatar-sm" src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" alt="" /></td>
         <td style="font-weight:700;color:var(--gold-bright);">${escapeHtml(w.prize_name)}</td>
-        <td><span class="badge ${w.prize_type === "grand" ? "badge-red" : "badge-gold"}">${w.prize_type === "grand" ? "รางวัลใหญ่" : "รางวัลธรรมดา"}</span></td>
         <td>${statusBadge}</td>
         <td>${escapeHtml(w.employee_id || "-")}</td>
         <td style="font-weight:600;">${escapeHtml(w.full_name)}</td>
@@ -1608,9 +1937,9 @@ async function setClaimStatus(winnerId, status) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ claim_status: next }),
     });
-    await loadWinners();
+    await Promise.all([loadWinners(), loadPrizes()]);
     const name = w ? w.full_name : "ผู้ได้รับรางวัล";
-    if (next === "received") showToast(`✅ ${name} รับของรางวัลแล้ว (นำรายชื่อออกจากจอโปรเจกเตอร์แล้ว)`);
+    if (next === "received") showToast(`✅ ${name} รับของรางวัลแล้ว (นำรายชื่อออกจากจอโปรเจกเตอร์และคืนสิทธิ์เข้ากองสุ่มแล้ว)`);
     else if (next === "not_received") showToast(`❌ ${name} ยังไม่ได้รับของรางวัล`);
     else showToast(`ยกเลิกสถานะการรับของรางวัลของ ${name} แล้ว`);
   } catch (err) {
@@ -1664,6 +1993,8 @@ async function restoreBackup(event) {
   try {
     const text = await file.text();
     const json = JSON.parse(text);
+    // Default = keep the current look (theme, logo, event name). Restore them only if the user says so.
+    json.restore_settings = confirm("ต้องการกู้คืน 'การตั้งค่าหน้าตา' (ธีม ชื่องาน โลโก้ พื้นหลัง) จากไฟล์สำรองด้วยหรือไม่?\n\nกด ยกเลิก = ใช้ธีมและการตกแต่งปัจจุบันต่อไป (แนะนำ)\nกด ตกลง = เปลี่ยนกลับเป็นค่าในไฟล์สำรอง");
     await apiFetch("/api/backup/restore", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2009,6 +2340,7 @@ const remoteSync = {
   lastSpinId: 0,
   lastVersion: 0,
   lastDataRev: null,
+  lastCancelId: null,
   remoteSpinTimer: null,
   remoteSpinActive: false,
   lastSnapshot: null,
@@ -2121,12 +2453,15 @@ function applyDrawRemoteReadyUI(noQuotaOverride = null, eligOverride = null) {
       fnEl.classList.remove("ready-remote");
       fnEl.classList.add("waiting-remote");
       fnEl.textContent = "⏳ กำลังรอผู้สุ่ม...";
-      if (roleEl) roleEl.textContent = "กรุณาเชื่อมต่อมือถือเพื่อเริ่มสุ่ม (ปุ่มถูกล็อคไว้ชั่วคราว)";
+      if (roleEl) roleEl.textContent = "";
     }
   }
   if (btn) {
-    btn.disabled = !connected || noQuota || eligCnt <= 0;
+    btn.disabled = noQuota || eligCnt <= 0;          // stays clickable; a popup explains when no phone is connected
+    btn.classList.toggle("is-waiting", !connected);
   }
+  const fs = document.getElementById("btnStartFromScreen");
+  if (fs) fs.disabled = noQuota || eligCnt <= 0;
 }
 
 function updateRemoteStatusBadge(isConnected) {
@@ -2139,7 +2474,7 @@ function updateRemoteStatusBadge(isConnected) {
 
 async function refreshAfterBackOfficeChange() {
   try {
-    await Promise.all([loadWinners(), loadPrizes()]);
+    await Promise.all([loadWinners(), loadPrizes(), loadSettings()]);
   } catch (_) {
     return;
   }
@@ -2171,6 +2506,17 @@ function handlePresentationRemoteSnapshot(snap) {
     if (!isFirst) refreshAfterBackOfficeChange();
   }
 
+  if (typeof snap.cancel_id === "number" && snap.cancel_id !== remoteSync.lastCancelId) {
+    const firstCancelSeen = remoteSync.lastCancelId === null;
+    remoteSync.lastCancelId = snap.cancel_id;
+    if (!firstCancelSeen) {
+      remoteSync.lastVersion = snap.version;
+      remoteSync.lastSnapshot = snap;
+      onSpinCancelledOnProjector();
+      return;
+    }
+  }
+
   if (snap.status === "spinning" && snap.spin_id && snap.spin_id !== remoteSync.lastSpinId) {
     remoteSync.lastSpinId = snap.spin_id;
     remoteSync.lastVersion = snap.version;
@@ -2192,6 +2538,8 @@ function handlePresentationRemoteSnapshot(snap) {
       } else if (snap.prize_id) {
         selectPrizeForDraw(snap.prize_id, true);
       }
+    } else if (snap.status === "ready" && snap.prize && (!appState.currentPrize || snap.prize.id !== appState.currentPrize.id)) {
+      selectPrizeForDraw(snap.prize.id, true);
     } else if (snap.status === "ready" && snap.prize && appState.currentPrize && snap.prize.id === appState.currentPrize.id) {
       appState.currentPrize = snap.prize;
       const inp = document.getElementById("drawBatchInput");
@@ -2213,25 +2561,190 @@ function handlePresentationRemoteSnapshot(snap) {
   remoteSync.lastSnapshot = snap;
 }
 
+/* -------------------- MULTI-WHEEL SPIN: photo + name per wheel, wheels stop one after another -------------------- */
+const WHEEL_MAX = 10;
+let wheelRowPx = 84;
+const WHEEL_SPIN_ROWS = 34;
+const WHEEL_STOP_GAP_MS = 750;
+const WHEEL_TOTAL_MS = 10000; // how long the whole spin lasts (last wheel stops here)
+
+function wheelLayout(n) {
+  const cols = n <= 1 ? 1 : n === 2 ? 2 : n <= 4 ? 2 : n <= 6 ? 3 : n <= 9 ? 4 : 5;
+  const imgSize = n === 1 ? 110 : n <= 2 ? 96 : n <= 4 ? 80 : n <= 6 ? 68 : 56;
+  return { cols, imgSize, winW: n === 1 ? 360 : n <= 2 ? 300 : n <= 4 ? 230 : n <= 6 ? 200 : 170 };
+}
+
+function buildWheelRow(person, imgSize0) {
+  const imgSize = Math.max(28, Math.min(imgSize0, wheelRowPx - 8));
+  const src = person ? avatarUrl(person.photo_path) : DEFAULT_AVATAR;
+  const name = person ? person.full_name || "-" : "-";
+  const dept = person ? formatPersonSubtitle(person) || "" : "";
+  return `<div class="wheel-row" style="height:${wheelRowPx}px;">
+    <img class="wheel-row-img" src="${escapeHtml(src)}" style="width:${imgSize}px;height:${imgSize}px;" onerror="this.src='${DEFAULT_AVATAR}'" alt="" />
+    <div class="wheel-row-text"><div class="wheel-row-name">${escapeHtml(name)}</div><div class="wheel-row-dept">${escapeHtml(dept)}</div></div>
+  </div>`;
+}
+
+// Decoy pool for the animation: unique people, never a winner of this round, shuffled.
+function buildDecoyPool(winners, decoys) {
+  const winnerIds = new Set(winners.map((w) => String(w.id)));
+  const winnerNames = new Set(winners.map((w) => (w.full_name || "").trim()));
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const pool = [];
+  for (const p of decoys || []) {
+    const name = (p.full_name || "").trim();
+    if (winnerIds.has(String(p.id)) || winnerNames.has(name)) continue;
+    if (seenIds.has(String(p.id)) || seenNames.has(name)) continue;
+    seenIds.add(String(p.id));
+    seenNames.add(name);
+    pool.push(p);
+  }
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool;
+}
+
+const WHEEL_FAST_MS = 5000;         // default fast spin before the wheels start to slow down
+function spinFastMs() {
+  const n = Number(appState.settings && appState.settings.spin_seconds) || 5;
+  return [3, 5, 10].includes(n) ? n * 1000 : WHEEL_FAST_MS;
+}
+function onPhoneStartClick() {
+  if (!remoteSync.isConnected) {
+    openModal("phoneNeedModal");
+    return;
+  }
+  startLuckyDraw();
+}
+
+async function setSpinSecondsFromDraw(v) {
+  const n = [3, 5, 10].includes(Number(v)) ? Number(v) : 5;
+  appState.settings = { ...(appState.settings || {}), spin_seconds: n };
+  const sel = document.getElementById("setSpinSeconds");
+  if (sel) sel.value = String(n);
+  try {
+    await apiFetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ spin_seconds: n }),
+    });
+    showToast(`ตั้งเวลาหมุนเร็วเป็น ${n} วินาทีแล้ว`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+const WHEEL_SLOW_MIN_MS = 1800;     // shortest slow-down for one wheel
+const WHEEL_SLOW_MAX_MS = 4000;     // longest slow-down for one wheel
+const WHEEL_FAST_ROWS_PER_S = 24;   // spin speed in rows per second
+const WHEEL_MAX_NAMES = 40;         // names per wheel loop (including the winner)
+
+function shuffleInPlace(arr) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+// One wheel = its own random loop of names (different order and subset per wheel),
+// with the real winner placed once inside the loop. Names never repeat inside a loop.
+function buildWheelLoop(winner, chunk, imgSize) {
+  const names = shuffleInPlace(chunk.slice()).slice(0, WHEEL_MAX_NAMES - 1);
+  const winIndex = Math.floor(Math.random() * (names.length + 1));
+  names.splice(winIndex, 0, winner);
+  const period = names.length;
+  let rows = "";
+  for (let c = 0; c < 3; c++) {
+    for (let j = 0; j < period; j++) rows += buildWheelRow(names[j], imgSize);
+  }
+  return { html: rows, period, winIndex };
+}
+
+// Fit the wheels into the space left on screen, so the stop button and the buttons below never fall off the page
+function fitWheelRows(shown, cols) {
+  const avail = Math.max(220, window.innerHeight - 400);   // space left under the header, prize name and buttons
+  const wheelRows = Math.max(1, Math.ceil(shown / cols));
+  const px = Math.floor((avail - wheelRows * 36 - (wheelRows - 1) * 16 - 28) / (wheelRows * 3));
+  wheelRowPx = Math.max(40, Math.min(92, px));
+}
+
+function buildDrawWheels(winners, decoys) {
+  const box = document.getElementById("drawWheels");
+  const wrap = document.getElementById("drawPersonWrap");
+  const note = document.getElementById("drawWheelsNote");
+  const shown = Math.min(winners.length, WHEEL_MAX);
+  const { cols, imgSize, winW } = wheelLayout(shown);
+  fitWheelRows(shown, cols);
+  box.style.setProperty("--cols", cols);
+  box.style.setProperty("--wheel-w", winW + "px");
+  const pool = shuffleInPlace(buildDecoyPool(winners, decoys));
+  // Give each wheel its own slice of people so no one is shown on two wheels at the same moment.
+  // Only when there are too few people for that do the wheels share the pool.
+  const perWheel = Math.floor(pool.length / shown);
+  const disjoint = perWheel >= 4;
+  let html = "";
+  for (let i = 0; i < shown; i++) {
+    const chunk = disjoint ? pool.slice(i * perWheel, (i + 1) * perWheel) : pool;
+    const built = buildWheelLoop(winners[i], chunk, imgSize);
+    html += `<div class="wheel" data-i="${i}" data-period="${built.period}" data-win="${built.winIndex}">
+      <div class="wheel-window">
+        <div class="wheel-strip">${built.html}</div>
+        <div class="wheel-frame"></div>
+      </div>
+      <div class="wheel-status">หมุนอยู่...</div>
+    </div>`;
+  }
+  box.style.setProperty("--row-h", wheelRowPx + "px");
+  box.dataset.dense = wheelRowPx < 62 ? "1" : "0";
+  box.innerHTML = html;
+  box.classList.remove("hidden");
+  wrap.classList.add("wheels-on");
+  if (note) {
+    if (winners.length > shown) {
+      note.textContent = `หมุนพร้อมกัน ${shown} วงจากทั้งหมด ${winners.length} รางวัล • ผู้โชคดีทุกคนจะประกาศพร้อมกันตอนจบ`;
+      note.classList.remove("hidden");
+    } else {
+      note.classList.add("hidden");
+    }
+  }
+  return shown;
+}
+
+function hideDrawWheels() {
+  document.getElementById("drawWheels")?.classList.add("hidden");
+  document.getElementById("drawWheelsNote")?.classList.add("hidden");
+  document.getElementById("drawPersonWrap")?.classList.remove("wheels-on");
+  if (appState.drawRaf) cancelAnimationFrame(appState.drawRaf);
+  appState.drawRaf = null;
+}
+
 function runSyncedPresentationSpin(snap) {
-  const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [];
   const winners = Array.isArray(snap.winners) ? snap.winners : [];
   if (!winners.length) return;
+  const decoys = Array.isArray(snap.spin_candidates) ? snap.spin_candidates : [];
 
-  if (snap.prize) {
-    appState.currentPrize = snap.prize;
+  // preload photos so the wheels never flash empty while spinning
+  const seen = new Set();
+  for (const item of [...decoys.slice(0, 40), ...winners]) {
+    const src = item && avatarUrl(item.photo_path);
+    if (src && !seen.has(src)) {
+      seen.add(src);
+      const im = new Image();
+      im.src = src;
+    }
   }
-  const selectView = document.getElementById("presPrizeSelectView");
-  const drawView = document.getElementById("presDrawView");
-  if (selectView) selectView.classList.add("hidden");
-  if (drawView) drawView.classList.remove("hidden");
 
+  if (snap.prize) appState.currentPrize = snap.prize;
+  document.getElementById("presPrizeSelectView")?.classList.add("hidden");
+  document.getElementById("presDrawView")?.classList.remove("hidden");
   const overlay = document.getElementById("winnerOverlay");
   if (overlay && !overlay.classList.contains("hidden")) {
     stopCelebrationFX();
     overlay.classList.add("hidden");
   }
-
   if (snap.prize) {
     const isGrand = snap.prize.prize_type === "grand";
     document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
@@ -2239,44 +2752,101 @@ function runSyncedPresentationSpin(snap) {
 
   stopDrawTimers();
   appState.isDrawing = true;
-  document.getElementById("btnStartDraw")?.classList.add("hidden");
+  document.getElementById("btnStartDraw")?.classList.add("hidden"); document.getElementById("btnStartFromScreen")?.classList.add("hidden");
   document.getElementById("drawBatchWrap")?.classList.add("hidden");
-  document.getElementById("btnStopAndPick")?.classList.add("hidden");
+  const stopBtn = document.getElementById("btnStopAndPick");
+  if (stopBtn) {
+    stopBtn.disabled = false;
+    stopBtn.classList.remove("hidden");
+  }
   const backBtn = document.getElementById("btnBackToPrizes");
   if (backBtn) backBtn.disabled = true;
+  document.getElementById("drawPhaseLabel").textContent = "✨ กำลังสุ่มรายชื่อ...";
 
-  const warmUp = [340, 280, 220, 180];
-  const turboFast = Array.from({ length: 50 }, () => 78);
-  const slowDown = [120, 150, 190, 240, 310, 400, 520, 680, 880, 1150];
-  const delays = [...warmUp, ...turboFast, ...slowDown];
-  let step = 0;
+  const shown = buildDrawWheels(winners, decoys);
+  const wheels = [...document.querySelectorAll("#drawWheels .wheel")];
+  const t0 = performance.now();
+  const mod = (x, m) => ((x % m) + m) % m;
+  const runs = wheels.map((el, i) => {
+    const period = Number(el.dataset.period) || 1;
+    return {
+      el,
+      strip: el.querySelector(".wheel-strip"),
+      status: el.querySelector(".wheel-status"),
+      winner: winners[i],
+      period,
+      target: Number(el.dataset.win) || 0,
+      p0: Math.random() * period,                       // every wheel starts somewhere different
+      decelAt: t0 + spinFastMs() + i * WHEEL_STOP_GAP_MS,
+      decel: null,
+      done: false,
+    };
+  });
+  const fastPos = (r, now) => r.p0 + (WHEEL_FAST_ROWS_PER_S * (now - t0)) / 1000;
+  const posAt = (r, now) => {
+    if (!r.decel) return fastPos(r, now);
+    const d = r.decel;
+    const tau = Math.min(1, Math.max(0, (now - d.startAt) / d.D));
+    return d.pd + d.dist * (1 - Math.pow(1 - tau, 3));  // ease-out: starts at the fast speed, ends on the winner
+  };
+  let lastTickAt = 0;
+  let doneCount = 0;
+  document.getElementById("drawPhaseLabel").textContent = "🌀 หมุนเร็ว...";
 
-  document.getElementById("drawPhaseLabel").textContent = "✨ กำลังสุ่มรายชื่อ (ลุ้นระทึก 10 วินาที)...";
-
-  const runStep = () => {
-    if (!appState.isDrawing) return;
-    const isLast = step === delays.length - 1;
-    const p = isLast
-      ? winners[0]
-      : candidates[step % Math.max(1, candidates.length - 1)] || winners[0];
-    const delay = delays[step];
-    renderPreviewPerson(p);
-    playTickSound();
-    step++;
-    if (step < delays.length) {
-      appState.drawAutoTimer = setTimeout(runStep, delay);
-    } else {
-      document.getElementById("drawPhaseLabel").textContent = `🎯 หยุดที่: ${winners[0].full_name} — กำลังประกาศผล!`;
-      appState.drawAutoTimer = setTimeout(async () => {
-        appState.isDrawing = false;
-        syncRemoteCloseWinner("announced");
-        showWinnerAnnouncement(winners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
-        await Promise.all([loadPrizes(), loadWinners()]);
-      }, 1100);
-    }
+  const finish = async () => {
+    appState.isDrawing = false;
+    document.getElementById("btnStopAndPick")?.classList.add("hidden");
+    document.getElementById("drawPhaseLabel").textContent = `🎯 ผู้โชคดี ${winners.length} คน — กำลังประกาศผล!`;
+    await new Promise((r) => setTimeout(r, 1100));
+    syncRemoteCloseWinner("announced");
+    showWinnerAnnouncement(winners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
+    hideDrawWheels();
+    await Promise.allSettled([loadPrizes(), loadWinners()]);
   };
 
-  runStep();
+  const frame = (now) => {
+    if (!appState.isDrawing) return; // stopped by the stop button or a refresh
+    try {
+      let allDone = true;
+      for (const r of runs) {
+        if (r.done) continue;
+        allDone = false;
+        if (!r.decel && now >= r.decelAt) {
+          const pd = fastPos(r, r.decelAt);
+          let dist = mod(r.target - mod(pd, r.period), r.period);
+          if (r.period > 3 && dist < 3) dist += r.period;   // always a visible slow-down
+          const D = Math.min(WHEEL_SLOW_MAX_MS, Math.max(WHEEL_SLOW_MIN_MS, (3 * dist / WHEEL_FAST_ROWS_PER_S) * 1000));
+          r.decel = { pd, dist, startAt: r.decelAt, D };
+        }
+        const p = posAt(r, now);
+        // row k sits at top = (k - s) * ROW; the frame slot is one row down, so the landing row s must be shifted by -(s - 1) rows
+        const s_ = r.period + mod(p, r.period);
+        r.strip.style.transform = `translateY(${(-(s_ - 1) * wheelRowPx).toFixed(1)}px)`;
+        if (r.decel && now - r.decel.startAt >= r.decel.D) {
+          r.done = true;
+          r.el.classList.add("stopped");
+          r.status.textContent = `ได้: ${r.winner.full_name}`;
+          doneCount++;
+          document.getElementById("drawPhaseLabel").textContent = `🎯 หยุดแล้ว ${doneCount} จาก ${shown} วง`;
+          playTickSound();
+        } else if (r.decel && now - lastTickAt > 110) {
+          lastTickAt = now;
+          playTickSound();
+        } else if (!r.decel && now - lastTickAt > 110) {
+          lastTickAt = now;
+          playTickSound();
+        }
+      }
+      if (allDone) {
+        finish();
+        return;
+      }
+    } catch (err) {
+      console.error("spin frame error", err);
+    }
+    appState.drawRaf = requestAnimationFrame(frame);
+  };
+  appState.drawRaf = requestAnimationFrame(frame);
 }
 
 /* -------------------- MOBILE REMOTE CONTROLLER FUNCTIONS -------------------- */
@@ -2315,13 +2885,41 @@ async function initRemoteMode() {
     }
   };
   await sendHeartbeat();
+  loadRemotePrizes();
   remoteSync.heartbeatTimer = setInterval(sendHeartbeat, 2500);
   startRemoteSubscription(handleMobileRemoteSnapshot);
+}
+
+async function remoteCancelSpin() {
+  const btn = document.getElementById("remoteCancelBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const snap = await apiFetch("/api/remote/cancel", { method: "POST" });
+    remoteSync.lastCancelId = snap.cancel_id;
+    clearTimeout(remoteSync.remoteSpinTimer);
+    remoteSync.remoteSpinActive = false;
+    showToast("🛑 หยุดการสุ่มรอบนี้แล้ว (ไม่บันทึกผล)");
+    handleMobileRemoteSnapshot(snap);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function handleMobileRemoteSnapshot(snap) {
   if (!snap) return;
   remoteSync.lastSnapshot = snap;
+
+  if (typeof snap.cancel_id === "number" && snap.cancel_id !== remoteSync.lastCancelId) {
+    const firstCancelSeen = remoteSync.lastCancelId === null;
+    remoteSync.lastCancelId = snap.cancel_id;
+    if (!firstCancelSeen) {
+      clearTimeout(remoteSync.remoteSpinTimer);
+      remoteSync.remoteSpinActive = false;
+      showToast("🛑 หยุดการสุ่มรอบนี้แล้ว (ไม่บันทึกผล)");
+    }
+  }
 
   if (snap.status === "spinning" && snap.spin_id && snap.spin_id !== remoteSync.lastSpinId) {
     remoteSync.lastSpinId = snap.spin_id;
@@ -2375,6 +2973,50 @@ function handleMobileRemoteSnapshot(snap) {
   if (startBtn) startBtn.disabled = noQuota;
   document.getElementById("remoteNoQuotaMsg")?.classList.toggle("hidden", !noQuota);
   document.querySelector("#remoteReadyWrap .remote-qty-row")?.classList.toggle("hidden", noQuota);
+  loadRemotePrizes(pr.id);
+}
+
+let _lastRemotePrizeLoad = 0;
+async function loadRemotePrizes(selectedId = null) {
+  const sel = document.getElementById("remotePrizeSelect");
+  if (!sel) return;
+  const now = Date.now();
+  if (sel.options.length > 1 && now - _lastRemotePrizeLoad < 1500) {
+    if (selectedId) sel.value = String(selectedId);
+    return;
+  }
+  _lastRemotePrizeLoad = now;
+  try {
+    const data = await fetch("/api/prizes").then((r) => (r.ok ? r.json() : null));
+    const prizes = Array.isArray(data && data.prizes) ? data.prizes : [];
+    if (!prizes.length) return;
+    const curVal = selectedId ? String(selectedId) : (sel.value || "");
+    sel.innerHTML = `<option value="">-- เลือกรางวัล --</option>` + prizes.map((p) => {
+      const tag = p.prize_type === "grand" ? "👑 " : "🎁 ";
+      const rem = p.remaining_count ?? 0;
+      const qty = p.quantity ?? 0;
+      const label = `${tag}${p.name} (เหลือ ${rem}/${qty})`;
+      return `<option value="${p.id}">${escapeHtml(label)}</option>`;
+    }).join("");
+    if (curVal) sel.value = curVal;
+  } catch (_) {}
+}
+
+async function remotePickPrize(prizeId) {
+  const pid = parseInt(prizeId, 10);
+  if (!pid) return;
+  try {
+    const updated = await apiFetch("/api/remote/select-prize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prize_id: pid, draw_count: 1 }),
+    });
+    _lastRemotePrizeLoad = 0;
+    handleMobileRemoteSnapshot(updated);
+    showToast("เปลี่ยนรางวัลที่เลือกแล้ว");
+  } catch (err) {
+    showToast(err.message || "ไม่สามารถเปลี่ยนรางวัลได้", true);
+  }
 }
 
 function runSyncedMobileSpin(snap) {
@@ -2386,17 +3028,18 @@ function runSyncedMobileSpin(snap) {
   document.getElementById("remoteWinnerWrap")?.classList.add("hidden");
   document.getElementById("remoteSpinWrap")?.classList.remove("hidden");
 
+  ["remoteSpinAvatar", "remoteSpinName", "remoteSpinRole"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   const pr = snap.prize || {};
   const isGrand = pr.prize_type === "grand";
   document.getElementById("remoteSpinPrize").textContent = `${isGrand ? "👑 " : "🎁 "}${pr.name || "กำลังสุ่มรางวัล"}`;
   document.getElementById("remoteSpinPhase").textContent = "✨ กำลังหมุนสุ่มพร้อมหน้าจอหลัก...";
 
-  const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [];
   const winners = Array.isArray(snap.winners) ? snap.winners : [];
   if (!winners.length) {
     remoteSync.remoteSpinActive = false;
     return;
   }
+  const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [...winners];
 
   const warmUp = [340, 280, 220, 180];
   const turboFast = Array.from({ length: 50 }, () => 78);
@@ -2679,4 +3322,351 @@ async function scanQrFrameLoop() {
     }
   }
   qrScannerState.rafId = requestAnimationFrame(scanQrFrameLoop);
+}
+
+/* -------------------- UNCLAIMED WINNERS MODAL (PRESENTATION NAVBAR) -------------------- */
+let unclaimedFilterMode = "all";
+
+async function openUnclaimedModal() {
+  const searchInp = document.getElementById("unclaimedSearch");
+  if (searchInp) searchInp.value = "";
+  unclaimedFilterMode = "all";
+  document.querySelectorAll("[data-ufilter]").forEach((btn) => {
+    const active = btn.dataset.ufilter === "all";
+    btn.classList.toggle("btn-gold", active);
+    btn.classList.toggle("btn-outline", !active);
+  });
+  openModal("unclaimedModal");
+  const tbl = document.getElementById("unclaimedTable");
+  const emptyEl = document.getElementById("unclaimedEmptyState");
+  if (tbl) tbl.classList.remove("hidden");
+  if (emptyEl) emptyEl.classList.add("hidden");
+  const tbody = document.getElementById("unclaimedTableBody");
+  if (tbody) tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:28px;color:var(--text-muted);">กำลังโหลดข้อมูล...</td></tr>`;
+  try {
+    await Promise.all([loadWinners(), loadPrizes()]);
+  } catch (_) {}
+  renderUnclaimedTable();
+}
+
+function setUnclaimedFilter(mode) {
+  unclaimedFilterMode = mode || "all";
+  document.querySelectorAll("[data-ufilter]").forEach((btn) => {
+    const active = btn.dataset.ufilter === unclaimedFilterMode;
+    btn.classList.toggle("btn-gold", active);
+    btn.classList.toggle("btn-outline", !active);
+  });
+  renderUnclaimedTable();
+}
+
+function renderUnclaimedTable() {
+  const tbody = document.getElementById("unclaimedTableBody");
+  const emptyEl = document.getElementById("unclaimedEmptyState");
+  if (!tbody) return;
+
+  const q = (document.getElementById("unclaimedSearch")?.value || "").trim().toLowerCase();
+  const prizeMap = new Map((appState.prizes || []).map((p) => [p.id, p]));
+
+  const rows = (appState.winners || []).filter((w) => {
+    if (w.status === "absent") return false;
+    const cs = w.claim_status || "pending";
+    if (cs === "received") return false;
+    if (unclaimedFilterMode === "not_received" && cs !== "not_received") return false;
+    if (unclaimedFilterMode === "pending" && cs !== "pending") return false;
+    if (q) {
+      const hay = `${w.full_name || ""} ${w.employee_id || ""} ${w.position || ""} ${w.department || ""} ${w.prize_name || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const countEl = document.getElementById("unclaimedModalCount");
+  if (countEl) countEl.textContent = `${rows.length} คน`;
+  const allCntEl = document.getElementById("unclaimedAllCount");
+  if (allCntEl) allCntEl.textContent = String(rows.length);
+  const allBtn = document.getElementById("unclaimedConfirmAllBtn");
+  if (allBtn) allBtn.disabled = rows.length === 0;
+  const selectAllChk = document.getElementById("unclaimedSelectAll");
+  if (selectAllChk) selectAllChk.checked = false;
+
+  const tbl = document.getElementById("unclaimedTable");
+
+  if (!rows.length) {
+    tbody.innerHTML = "";
+    if (tbl) tbl.classList.add("hidden");
+    if (emptyEl) emptyEl.classList.remove("hidden");
+    updateUnclaimedSelectionUI();
+    return;
+  }
+  if (tbl) tbl.classList.remove("hidden");
+  if (emptyEl) emptyEl.classList.add("hidden");
+
+  tbody.innerHTML = rows
+    .map((w) => {
+      const pObj = prizeMap.get(w.prize_id) || {};
+      const prizeImg = w.prize_image || pObj.image_path || "";
+      const prizeImgUrl = prizeImg ? prizeImg : DEFAULT_PRIZE_IMG;
+      const prizeDesc = w.prize_description || pObj.description || "";
+      const cs = w.claim_status || "pending";
+      const statusHtml =
+        cs === "not_received"
+          ? `<span class="badge badge-red">📦 ยังไม่ได้มารับ</span>`
+          : `<span class="badge" style="background:rgba(245,158,11,0.18);color:#fbbf24;border:1px solid rgba(245,158,11,0.45);">⏳ รอรับรางวัล</span>`;
+      const personSub = [w.employee_id ? `รหัส: ${w.employee_id}` : "", formatPersonSubtitle(w)].filter(Boolean).join(" • ");
+      const prizeTypeText = w.prize_type === "grand" ? "👑 รางวัลใหญ่" : "🎁 รางวัลธรรมดา";
+      const wonTime = w.won_at ? String(w.won_at).replace("T", " ").slice(0, 19) : "";
+
+      return `
+      <tr>
+        <td style="text-align:center;">
+          <input type="checkbox" class="unclaimed-chk unclaimed-row-chk" value="${w.id}" onchange="updateUnclaimedSelectionUI()" />
+        </td>
+        <td>
+          <div class="unclaimed-cell-flex" style="cursor:pointer;" onclick="toggleRowUnclaimedChk(${w.id})">
+            <img class="unclaimed-avatar" src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" alt="" />
+            <div>
+              <div class="unclaimed-title">${escapeHtml(w.full_name)}</div>
+              ${personSub ? `<div class="unclaimed-meta">${escapeHtml(personSub)}</div>` : ""}
+              ${wonTime ? `<div class="unclaimed-meta" style="opacity:0.75;">สุ่มเมื่อ: ${escapeHtml(wonTime)}</div>` : ""}
+            </div>
+          </div>
+        </td>
+        <td>
+          <div class="unclaimed-cell-flex">
+            <img class="unclaimed-prize-img" src="${escapeHtml(prizeImgUrl)}" onerror="this.src='${DEFAULT_PRIZE_IMG}'" alt="" />
+            <div>
+              <div class="unclaimed-title" style="color:var(--gold-bright);">${escapeHtml(w.prize_name)}</div>
+              ${prizeDesc ? `<div class="unclaimed-meta">${escapeHtml(prizeDesc)}</div>` : ""}
+            </div>
+          </div>
+        </td>
+        <td style="text-align:center;">${statusHtml}</td>
+        <td style="text-align:center;">
+          <button class="btn btn-claim ok btn-sm" style="min-width:96px;font-weight:700;" onclick="confirmUnclaimedPickup(${w.id}, this)">✅ ยืนยัน</button>
+        </td>
+      </tr>`;
+    })
+    .join("");
+  updateUnclaimedSelectionUI();
+}
+
+async function confirmUnclaimedPickup(winnerId, btnEl) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "กำลังบันทึก...";
+  }
+  try {
+    await apiFetch(`/api/winners/${winnerId}/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ claim_status: "received" }),
+    });
+    await Promise.all([loadWinners(), loadPrizes()]);
+    renderPresentationWinners();
+    renderPresentationPrizes();
+    renderUnclaimedTable();
+    showToast("✅ ยืนยันการรับรางวัลและบันทึกลงฐานข้อมูลแล้ว");
+  } catch (err) {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = "✅ ยืนยัน";
+    }
+    showToast(err.message || "บันทึกไม่สำเร็จ", true);
+  }
+}
+
+
+function toggleRowUnclaimedChk(winnerId) {
+  const chk = document.querySelector(`.unclaimed-row-chk[value="${winnerId}"]`);
+  if (chk) {
+    chk.checked = !chk.checked;
+    updateUnclaimedSelectionUI();
+  }
+}
+
+function toggleAllUnclaimedCheckboxes(checked) {
+  document.querySelectorAll(".unclaimed-row-chk").forEach((c) => {
+    c.checked = !!checked;
+  });
+  updateUnclaimedSelectionUI();
+}
+
+function updateUnclaimedSelectionUI() {
+  const chks = Array.from(document.querySelectorAll(".unclaimed-row-chk"));
+  const checkedCount = chks.filter((c) => c.checked).length;
+  const selCntEl = document.getElementById("unclaimedSelectedCount");
+  const selBtn = document.getElementById("unclaimedConfirmSelectedBtn");
+  const allChk = document.getElementById("unclaimedSelectAll");
+  if (selCntEl) selCntEl.textContent = String(checkedCount);
+  if (selBtn) {
+    selBtn.disabled = checkedCount === 0;
+    selBtn.classList.toggle("btn-gold", checkedCount > 0);
+    selBtn.classList.toggle("btn-outline", checkedCount === 0);
+  }
+  if (allChk) {
+    allChk.checked = chks.length > 0 && checkedCount === chks.length;
+  }
+}
+
+async function confirmBatchUnclaimed(winnerIds, btnEl, defaultLabel) {
+  if (!winnerIds.length) return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "กำลังบันทึก...";
+  }
+  try {
+    await apiFetch("/api/winners/claim-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ winner_ids: winnerIds, claim_status: "received" }),
+    });
+    await Promise.all([loadWinners(), loadPrizes()]);
+    renderPresentationWinners();
+    renderPresentationPrizes();
+    renderUnclaimedTable();
+    showToast(`✅ ยืนยันการรับรางวัล ${winnerIds.length} รายการเรียบร้อยแล้ว`);
+  } catch (err) {
+    showToast(err.message || "บันทึกไม่สำเร็จ", true);
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.innerHTML = defaultLabel;
+      updateUnclaimedSelectionUI();
+    }
+  }
+}
+
+function confirmSelectedUnclaimed() {
+  const ids = Array.from(document.querySelectorAll(".unclaimed-row-chk:checked"))
+    .map((c) => Number(c.value))
+    .filter(Boolean);
+  if (!ids.length) return;
+  const btn = document.getElementById("unclaimedConfirmSelectedBtn");
+  confirmBatchUnclaimed(ids, btn, `☑️ ยืนยันที่เลือก (<span id="unclaimedSelectedCount">0</span>)`);
+}
+
+function confirmAllUnclaimed() {
+  const ids = Array.from(document.querySelectorAll(".unclaimed-row-chk"))
+    .map((c) => Number(c.value))
+    .filter(Boolean);
+  if (!ids.length) return;
+  const btn = document.getElementById("unclaimedConfirmAllBtn");
+  confirmBatchUnclaimed(ids, btn, `✅ ยืนยันทั้งหมด (<span id="unclaimedAllCount">${ids.length}</span>)`);
+}
+
+/* -------------------- AUTO-SCROLL WINNER SIDEBARS -------------------- */
+(function initPresentationSideAutoScroll() {
+  const state = new Map();
+  let rafId = null;
+  let lastTs = 0;
+
+  function setupList(el) {
+    if (!el || state.has(el)) return;
+    const st = { acc: 0, pausedUntil: 0, hovering: false };
+    el.addEventListener("mouseenter", () => { st.hovering = true; });
+    el.addEventListener("mouseleave", () => { st.hovering = false; st.acc = el.scrollTop; });
+    el.addEventListener("touchstart", () => { st.hovering = true; }, { passive: true });
+    el.addEventListener("touchend", () => { st.hovering = false; st.acc = el.scrollTop; }, { passive: true });
+    state.set(el, st);
+  }
+
+  function step(ts) {
+    const presEl = document.getElementById("presentationMode");
+    const isVisible = presEl && !presEl.classList.contains("hidden");
+    const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
+    lastTs = ts;
+
+    if (isVisible) {
+      ["presGrandWinnersList", "presNormalWinnersList"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        setupList(el);
+        const st = state.get(el);
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll <= 6) {
+          st.acc = 0;
+          return;
+        }
+        if (st.hovering || ts < st.pausedUntil) {
+          st.acc = el.scrollTop;
+          return;
+        }
+        // Smooth ~40 px/sec upward scroll
+        st.acc += 40 * dt;
+        if (st.acc >= maxScroll) {
+          el.scrollTop = maxScroll;
+          st.acc = 0;
+          st.pausedUntil = ts + 1800; // pause at bottom before looping
+          setTimeout(() => {
+            if (!st.hovering) el.scrollTop = 0;
+          }, 1400);
+        } else {
+          el.scrollTop = st.acc;
+        }
+      });
+    }
+    rafId = requestAnimationFrame(step);
+  }
+
+  if (!rafId) rafId = requestAnimationFrame(step);
+})();
+
+
+/* -------------------- NAVBAR DROPDOWN MENUS -------------------- */
+function closeAllNavDropdowns() {
+  document.querySelectorAll(".nav-dropdown-menu").forEach((m) => m.classList.add("hidden"));
+}
+
+function toggleNavDropdown(menuId, ev) {
+  if (ev) ev.stopPropagation();
+  const menu = document.getElementById(menuId);
+  if (!menu) return;
+  const wasHidden = menu.classList.contains("hidden");
+  closeAllNavDropdowns();
+  if (wasHidden) menu.classList.remove("hidden");
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".nav-dropdown")) {
+    closeAllNavDropdowns();
+  }
+});
+
+
+const THEMES = [
+  { key: "christmas", label: "🎄 คริสต์มาส (เขียว-แดง-ทอง)" },
+  { key: "gold-black", label: "🖤 ทอง-ดำ หรูหรา" },
+  { key: "red-gold", label: "🍷 แดงไวน์-ทอง" },
+  { key: "navy-gold", label: "💠 น้ำเงิน-ทอง" },
+  { key: "midnight-champagne", label: "🌙 น้ำเงินเข้ม-แชมเปญ" },
+  { key: "light-modern", label: "☀️ สว่างทันสมัย" },
+];
+function fillThemeSelects() {
+  const opts = THEMES.map((t) => `<option value="${t.key}">${t.label}</option>`).join("");
+  ["setThemeColor", "presThemeSelect"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = opts;
+  });
+}
+fillThemeSelects();
+
+async function quickChangeTheme(themeKey) {
+  appState.settings = { ...(appState.settings || {}), theme_color: themeKey };
+  document.body.className = `theme-${themeKey}`;
+  const presSel = document.getElementById("presThemeSelect");
+  if (presSel) presSel.value = themeKey;
+  const themeSel = document.getElementById("setThemeColor");
+  if (themeSel) themeSel.value = themeKey;
+  if (typeof syncChristmasDecorations === "function") {
+    syncChristmasDecorations();
+  }
+  try {
+    await fetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ theme_color: themeKey }),
+    });
+  } catch (_) {}
+  const t = THEMES.find((x) => x.key === themeKey);
+  showToast(`เปลี่ยนธีมเป็น ${t ? t.label : themeKey} แล้ว`);
 }
