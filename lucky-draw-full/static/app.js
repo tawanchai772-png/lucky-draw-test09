@@ -199,6 +199,58 @@ function canUseAdmin() {
 
 function updateAuthUI() {
   document.getElementById("btnLogout")?.classList.toggle("hidden", !(appState.auth.required && appState.auth.authenticated));
+  updateWelcomeLoginCard();
+}
+
+function updateWelcomeLoginCard() {
+  const need = appState.auth.required && !appState.auth.authenticated;
+  const open = appState.auth.required && appState.auth.authenticated;
+  const none = !appState.auth.required;
+  document.getElementById("wlcNeedPassword")?.classList.toggle("hidden", !need);
+  document.getElementById("wlcOpen")?.classList.toggle("hidden", !open);
+  document.getElementById("wlcNoPassword")?.classList.toggle("hidden", !none);
+}
+
+// Pressing an admin-only button before logging in: the login card flashes red and a message appears
+let loginAlertTimer = null;
+function requireLoginFromWelcome() {
+  const card = document.querySelector(".welcome-login-card");
+  const inp = document.getElementById("welcomeLoginPassword");
+  if (card) {
+    card.classList.remove("wlc-alert");
+    void card.offsetWidth;          // restart the flash
+    card.classList.add("wlc-alert");
+    clearTimeout(loginAlertTimer);
+    loginAlertTimer = setTimeout(() => card.classList.remove("wlc-alert"), 2200);
+    card.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }
+  if (inp && !document.getElementById("wlcNeedPassword")?.classList.contains("hidden")) inp.focus();
+  showToast("⚠️ กรุณาเข้าสู่ระบบก่อน", true);
+}
+
+async function submitLoginInline() {
+  const inp = document.getElementById("welcomeLoginPassword");
+  const err = document.getElementById("welcomeLoginError");
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: inp.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "เข้าสู่ระบบไม่สำเร็จ");
+    appState.auth.authenticated = true;
+    inp.value = "";
+    err?.classList.add("hidden");
+    updateAuthUI();
+    switchMode("admin");
+  } catch (e) {
+    if (err) {
+      err.textContent = e.message;
+      err.classList.remove("hidden");
+    }
+    inp?.select();
+  }
 }
 
 function openLoginModal() {
@@ -444,7 +496,7 @@ function enterSystemFromWelcome(targetMode) {
 function openUnclaimedFromWelcome() {
   pendingWelcomeAdminTab = "unclaimed";
   if (!canUseAdmin()) {
-    openLoginModal();
+    requireLoginFromWelcome();
     return;
   }
   pendingWelcomeAdminTab = null;
@@ -482,7 +534,7 @@ function updateWelcomeSummary() {
 
 function switchMode(mode, opts = {}) {
   if (mode === "admin" && !canUseAdmin()) {
-    openLoginModal();
+    requireLoginFromWelcome();
     return;
   }
   if (!opts.restore) saveView({ mode, prizeId: null });

@@ -2900,3 +2900,48 @@ body.theme-midnight-champagne {
 /* ==================== PROJECTOR HEADER: minimal in full screen ==================== */
 body.pres-fs .pres-brand { display: none !important; }
 body.pres-fs .pres-header { margin: 0 !important; padding: 8px 14px !important; background: transparent !important; border-bottom: none !important; box-shadow: none !important; }
+
+/* full screen: the menu and remote buttons stay in the same place on the right */
+body.pres-fs .pres-header { justify-content: flex-end !important; }
+body.pres-fs .pres-controls { margin-left: auto !important; }
+
+/* every button uses the page font (buttons do not inherit the font by default) */
+button, input, select, textarea { font-family: inherit; }
+
+
+/* ==================== WELCOME: admin login card beside the actions ==================== */
+.welcome-split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
+.welcome-login-card {
+  position: sticky; top: 16px; padding: 22px; border-radius: 22px;
+  background: var(--bg-card); border: 1px solid var(--border);
+  box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+  display: flex; flex-direction: column; gap: 16px;
+}
+.wlc-head { display: flex; align-items: center; gap: 12px; }
+.wlc-lock { width: 44px; height: 44px; display: grid; place-items: center; font-size: 1.3rem; border-radius: 14px; background: linear-gradient(135deg,#ffd94a,#c99a1d); box-shadow: inset 0 2px 4px rgba(255,255,255,.45), 0 6px 14px rgba(0,0,0,.3); }
+.wlc-title { font-size: 1.15rem; font-weight: 800; color: var(--text-main); }
+.wlc-sub { font-size: .85rem; color: var(--text-muted); margin-top: 2px; }
+.wlc-block { display: flex; flex-direction: column; gap: 12px; }
+.wlc-block.hidden { display: none; }
+.wlc-label { font-size: .9rem; font-weight: 700; color: var(--text-main); }
+.wlc-input { font-size: 1.05rem; letter-spacing: 3px; }
+.wlc-error { color: #f87171; font-size: .88rem; font-weight: 700; }
+.wlc-error.hidden { display: none; }
+.wlc-note { margin: 0; font-size: .9rem; color: var(--text-muted); line-height: 1.6; }
+.wlc-submit { width: 100%; }
+.wlc-foot { margin: 0; font-size: .8rem; color: var(--text-muted); line-height: 1.5; }
+@media (max-width: 900px) {
+  .welcome-split { grid-template-columns: 1fr; }
+  .welcome-login-card { position: static; }
+}
+
+
+/* admin-only button pressed before login: red frame flashes on the login card */
+.welcome-login-card.wlc-alert {
+  animation: wlcAlert 0.55s ease-in-out 0s 4;
+  border-color: #ef4444;
+}
+@keyframes wlcAlert {
+  0%, 100% { box-shadow: 0 18px 50px rgba(0,0,0,.35), 0 0 0 0 rgba(239,68,68,0); }
+  50% { box-shadow: 0 18px 50px rgba(0,0,0,.35), 0 0 0 4px rgba(239,68,68,.85); }
+}
