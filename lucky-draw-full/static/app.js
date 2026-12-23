@@ -591,6 +591,10 @@ document.addEventListener("click", (e) => {
   }
 });
 
+document.addEventListener("fullscreenchange", () => {
+  document.body.classList.toggle("pres-fs", !!document.fullscreenElement);
+});
+
 function toggleFullscreen() {
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen?.().catch(() => {});
