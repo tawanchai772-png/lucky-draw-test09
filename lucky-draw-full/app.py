@@ -66,12 +66,56 @@ REMOTE_STATE = {
 }
 
 
+AUDIT_SKIP = ("/api/remote/heartbeat", "/api/remote/reveal", "/api/remote-auth/", "/api/auth/status")
+
+
+def ensure_audit_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, ip TEXT, method TEXT, path TEXT)"
+    )
+
+
+def audit_write(method: str, path: str, ip: str) -> None:
+    try:
+        conn = get_db_connection()
+        try:
+            ensure_audit_table(conn)
+            conn.execute(
+                "INSERT INTO audit_log (at, ip, method, path) VALUES (?, ?, ?, ?)",
+                (now_iso(), ip, method, path),
+            )
+            conn.execute("DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT 2000)")
+        finally:
+            conn.close()
+    except Exception:
+        pass
+
+
 def get_remote_snapshot() -> dict:
     now = time.time()
     with REMOTE_LOCK:
         snap = dict(REMOTE_STATE)
     snap["remote_connected"] = (now - snap.get("remote_last_seen", 0.0)) <= 8.0
+    # RESULT GATE: while the wheel is spinning nobody can read who won from the server
+    snap["winner_count"] = len(snap.get("winners") or [])
+    if snap.get("status") == "spinning":
+        snap["winners"] = []
+        snap["winners_hidden"] = True
+    else:
+        snap["winners_hidden"] = False
     return snap
+
+
+def spin_reveal_seconds() -> float:
+    conn = get_db_connection()
+    try:
+        s = get_all_settings(conn)
+    finally:
+        conn.close()
+    try:
+        return float(s.get("spin_seconds") or 5)
+    except Exception:
+        return 5.0
 
 def bump_data_rev() -> None:
     """Tell every connected screen (projector / phone) that winners or prizes changed in the back office."""
@@ -846,6 +890,7 @@ OPERATOR_PREFIXES = (
 OP_COOKIE = "ld_op"
 OP_SESSIONS: dict[str, float] = {}
 PROTECTED_READ_PATHS = (
+    "/api/audit",
     "/api/remote-pin",
     "/api/participants",
     "/api/winners/export",
@@ -1056,6 +1101,10 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         pass
 
     def _send_json(self, data: dict | list, status: int = 200) -> None:
+        req = getattr(self, "_audit_req", None)
+        if req and 200 <= status < 300 and not req[1].startswith(AUDIT_SKIP):
+            audit_write(req[0], req[1], self._client_ip())
+            self._audit_req = None
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -1114,6 +1163,15 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                     return self.send_error(HTTPStatus.NOT_FOUND)
                 ctype, _ = mimetypes.guess_type(str(file_path))
                 return self._send_bytes(file_path.read_bytes(), ctype or "application/octet-stream")
+
+            if path == "/api/audit":
+                conn = get_db_connection()
+                try:
+                    ensure_audit_table(conn)
+                    rows = conn.execute("SELECT at, ip, method, path FROM audit_log ORDER BY id DESC LIMIT 300").fetchall()
+                finally:
+                    conn.close()
+                return self._send_json({"items": [dict(r) for r in rows]})
 
             if path == "/api/health":
                 return self._send_json({"ok": True, "time": now_iso()})
@@ -1418,10 +1476,22 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         try:
+            self._audit_req = ("POST", path)
             if self._handle_auth("POST", path):
                 return
             if self._deny_if_not_admin("POST", path):
                 return
+            if path == "/api/remote/reveal":
+                with REMOTE_LOCK:
+                    st = REMOTE_STATE.get("status")
+                    started = REMOTE_STATE.get("spin_started_at", 0.0)
+                    round_winners = list(REMOTE_STATE.get("winners") or [])
+                if st != "spinning" or not round_winners:
+                    return self._send_json({"error": "ยังไม่มีผลให้เปิดในตอนนี้"}, status=409)
+                wait = started + spin_reveal_seconds() - time.time()
+                if wait > 0:
+                    return self._send_json({"error": "ยังไม่ถึงเวลาเปิดผล", "wait_seconds": round(wait, 2)}, status=425)
+                return self._send_json({"winners": round_winners, "status": "revealed"})
             if self._handle_pin_routes("POST", path):
                 return
             if self._deny_if_not_operator("POST", path):
@@ -2476,6 +2546,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         try:
+            self._audit_req = ("PUT", path)
             if self._deny_if_not_admin("PUT", path):
                 return
             if self._handle_pin_routes("PUT", path):
@@ -2594,6 +2665,7 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         try:
+            self._audit_req = ("DELETE", path)
             if self._deny_if_not_admin("DELETE", path):
                 return
             conn = get_db_connection()

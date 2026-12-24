@@ -419,6 +419,13 @@
         </div>
 
         <div class="set-card" style="margin-top:16px;">
+          <div class="set-card-title">📜 ประวัติการทำงานของระบบ (Audit log)</div>
+          <p style="font-size:0.84rem;color:var(--text-muted);margin:0;">บันทึกทุกการเพิ่ม แก้ไข ลบ การบันทึกการตั้งค่า การเข้า-ออกระบบ พร้อมเวลาและ IP ของเครื่องที่ทำ (300 รายการล่าสุด)</p>
+          <div><button type="button" class="btn btn-outline btn-sm" onclick="loadAuditLog()">🔄 โหลดประวัติ</button></div>
+          <div id="auditLogBox" class="audit-box"></div>
+        </div>
+
+        <div class="set-card" style="margin-top:16px;">
           <div class="set-card-title">🏷️ คอลัมน์ที่แสดงใต้ชื่อบนจอสุ่ม / หน้าประกาศผล</div>
           <p style="font-size:0.84rem;color:var(--text-muted);margin-bottom:10px;">
             เลือกคอลัมน์ที่ต้องการให้แสดงใต้ชื่อผู้โชคดี (หากไม่เลือก ระบบจะแสดง ตำแหน่ง • แผนก เฉพาะที่มีข้อมูลโดยไม่ขึ้นเครื่องหมาย -)

@@ -2106,6 +2106,56 @@ function downloadBackup() {
     .catch(() => {});
 }
 
+const AUDIT_LABELS = [
+  [/^POST \/api\/auth\/login$/, "เข้าสู่ระบบผู้ดูแล"],
+  [/^POST \/api\/auth\/logout$/, "ออกจากระบบผู้ดูแล"],
+  [/\/api\/participants\/deduplicate/, "ลบรายชื่อซ้ำ"],
+  [/\/api\/participants\/clear|\/api\/clear/, "ล้างข้อมูล"],
+  [/\/api\/participants\/\d+$/, "แก้ไข/ลบผู้เข้าร่วม"],
+  [/\/api\/participants/, "เพิ่ม/นำเข้าผู้เข้าร่วม"],
+  [/\/api\/prizes\/\d+$/, "แก้ไข/ลบรางวัล"],
+  [/\/api\/prizes/, "เพิ่มรางวัล"],
+  [/\/api\/winners\/\d+\/claim/, "บันทึกการรับของรางวัล"],
+  [/\/api\/winners\/\d+$/, "ลบประวัติผู้ได้รับรางวัล"],
+  [/\/api\/remote\/start/, "เริ่มสุ่มรางวัล"],
+  [/\/api\/remote\/cancel/, "หยุดสุ่ม (ยกเลิกรอบ)"],
+  [/\/api\/remote\/close-winner/, "ปิดหน้าประกาศผล"],
+  [/\/api\/remote\/select-prize/, "เลือกรางวัลสำหรับการสุ่ม"],
+  [/\/api\/remote-pin/, "ตั้งรหัส PIN รีโมท"],
+  [/\/api\/settings/, "บันทึกการตั้งค่า"],
+  [/\/api\/backup\/restore/, "กู้คืนข้อมูลจากไฟล์สำรอง"],
+  [/\/api\/backup/, "สำรองข้อมูล"],
+  [/\/api\/upload/, "อัปโหลดไฟล์"],
+  [/\/api\/import/, "นำเข้าข้อมูล"],
+  [/\/api\/photos\/repair/, "โหลดรูปใหม่"],
+];
+function auditLabel(method, path) {
+  const key = `${method} ${path}`;
+  for (const [re, label] of AUDIT_LABELS) {
+    if (re.test(key)) return label;
+  }
+  return path;
+}
+
+async function loadAuditLog() {
+  const box = document.getElementById("auditLogBox");
+  if (!box) return;
+  box.innerHTML = "<div class='audit-empty'>กำลังโหลด...</div>";
+  try {
+    const data = await apiFetch("/api/audit");
+    const items = data.items || [];
+    if (!items.length) {
+      box.innerHTML = "<div class='audit-empty'>ยังไม่มีประวัติการทำงาน</div>";
+      return;
+    }
+    box.innerHTML = `<table class="audit-table"><thead><tr><th>เวลา</th><th>การกระทำ</th><th>IP</th></tr></thead><tbody>` +
+      items.map((it) => `<tr><td>${escapeHtml(it.at)}</td><td>${escapeHtml(auditLabel(it.method, it.path))}</td><td>${escapeHtml(it.ip || "-")}</td></tr>`).join("") +
+      `</tbody></table>`;
+  } catch (err) {
+    box.innerHTML = `<div class='audit-empty'>${escapeHtml(err.message)}</div>`;
+  }
+}
+
 async function renderWelcomeChecklist() {
   const box = document.getElementById("wlcChecklist");
   const backup = document.getElementById("wlcBackup");
@@ -2800,6 +2850,31 @@ function shuffleInPlace(arr) {
 
 // One wheel = its own random loop of names (different order and subset per wheel),
 // with the real winner placed once inside the loop. Names never repeat inside a loop.
+const spinPlaceholder = (name = "กำลังสุ่ม...") => ({ id: null, full_name: name, photo_path: "", position: "", department: "" });
+
+// The result is only released by the server after the spin time; retry until it is ready.
+async function revealSpinWinners(stillActive) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (let i = 0; i < 40; i++) {
+    if (!stillActive()) return null;
+    let res, data = {};
+    try {
+      res = await fetch("/api/remote/reveal", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      data = await res.json().catch(() => ({}));
+    } catch (_) {
+      await wait(400);
+      continue;
+    }
+    if (res.ok) return Array.isArray(data.winners) ? data.winners : null;
+    if (res.status === 425) {
+      await wait(Math.ceil((data.wait_seconds || 0.3) * 1000) + 80);
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
 function buildWheelLoop(winner, chunk, imgSize) {
   const names = shuffleInPlace(chunk.slice()).slice(0, WHEEL_MAX_NAMES - 1);
   const winIndex = Math.floor(Math.random() * (names.length + 1));
@@ -2809,7 +2884,7 @@ function buildWheelLoop(winner, chunk, imgSize) {
   for (let c = 0; c < 3; c++) {
     for (let j = 0; j < period; j++) rows += buildWheelRow(names[j], imgSize);
   }
-  return { html: rows, period, winIndex };
+  return { html: rows, period, winIndex, names, imgSize };
 }
 
 // Fit the wheels into the space left on screen, so the stop button and the buttons below never fall off the page
@@ -2830,6 +2905,7 @@ function buildDrawWheels(winners, decoys) {
   box.style.setProperty("--cols", cols);
   box.style.setProperty("--wheel-w", winW + "px");
   const pool = shuffleInPlace(buildDecoyPool(winners, decoys));
+  window._wheelLoops = [];
   // Give each wheel its own slice of people so no one is shown on two wheels at the same moment.
   // Only when there are too few people for that do the wheels share the pool.
   const perWheel = Math.floor(pool.length / shown);
@@ -2838,6 +2914,7 @@ function buildDrawWheels(winners, decoys) {
   for (let i = 0; i < shown; i++) {
     const chunk = disjoint ? pool.slice(i * perWheel, (i + 1) * perWheel) : pool;
     const built = buildWheelLoop(winners[i], chunk, imgSize);
+    window._wheelLoops.push(built);
     html += `<div class="wheel" data-i="${i}" data-period="${built.period}" data-win="${built.winIndex}">
       <div class="wheel-window">
         <div class="wheel-strip">${built.html}</div>
@@ -2870,9 +2947,34 @@ function hideDrawWheels() {
   appState.drawRaf = null;
 }
 
+function applyRevealedWinners(ws, runs) {
+  const loops = window._wheelLoops || [];
+  runs.forEach((r, i) => {
+    const w = ws[i];
+    if (!w) return;
+    r.winner = w;
+    const loop = loops[i];
+    if (!loop) return;
+    loop.names[loop.winIndex] = w;
+    let rows = "";
+    for (let c = 0; c < 3; c++) {
+      for (let j = 0; j < loop.period; j++) rows += buildWheelRow(loop.names[j], loop.imgSize);
+    }
+    r.strip.innerHTML = rows;   // same length and position: only the landing row changes
+  });
+}
+
 function runSyncedPresentationSpin(snap) {
-  const winners = Array.isArray(snap.winners) ? snap.winners : [];
-  if (!winners.length) return;
+  // While the wheel spins the server hides the names: build placeholders, reveal the real ones later
+  const resultHidden = !(Array.isArray(snap.winners) && snap.winners.length);
+  const count = resultHidden ? Number(snap.winner_count) || 0 : snap.winners.length;
+  if (!count) return;
+  const winners = resultHidden
+    ? Array.from({ length: count }, () => spinPlaceholder())
+    : snap.winners;
+  let finalWinners = winners;
+  let revealStarted = false;
+  let revealOk = !resultHidden;
   const decoys = Array.isArray(snap.spin_candidates) ? snap.spin_candidates : [];
 
   // preload photos so the wheels never flash empty while spinning
@@ -2945,10 +3047,10 @@ function runSyncedPresentationSpin(snap) {
   const finish = async () => {
     appState.isDrawing = false;
     document.getElementById("btnStopAndPick")?.classList.add("hidden");
-    document.getElementById("drawPhaseLabel").textContent = `🎯 ผู้โชคดี ${winners.length} คน — กำลังประกาศผล!`;
+    document.getElementById("drawPhaseLabel").textContent = `🎯 ผู้โชคดี ${finalWinners.length} คน — กำลังประกาศผล!`;
     await new Promise((r) => setTimeout(r, 1100));
     syncRemoteCloseWinner("announced");
-    showWinnerAnnouncement(winners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
+    showWinnerAnnouncement(finalWinners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
     hideDrawWheels();
     await Promise.allSettled([loadPrizes(), loadWinners()]);
   };
@@ -2956,11 +3058,24 @@ function runSyncedPresentationSpin(snap) {
   const frame = (now) => {
     if (!appState.isDrawing) return; // stopped by the stop button or a refresh
     try {
+      // fetch the real result shortly before the first wheel starts to slow down
+      if (!revealStarted && now >= t0 + spinFastMs() - 300) {
+        revealStarted = true;
+        revealSpinWinners(() => appState.isDrawing).then((ws) => {
+          if (ws && ws.length) {
+            finalWinners = ws;
+            applyRevealedWinners(ws, runs);
+            revealOk = true;
+          } else {
+            showToast("เปิดผลไม่สำเร็จ กรุณากดหยุดแล้วสุ่มใหม่", true);
+          }
+        });
+      }
       let allDone = true;
       for (const r of runs) {
         if (r.done) continue;
         allDone = false;
-        if (!r.decel && now >= r.decelAt) {
+        if (!r.decel && now >= r.decelAt && revealOk) {
           const pd = fastPos(r, r.decelAt);
           let dist = mod(r.target - mod(pd, r.period), r.period);
           if (r.period > 3 && dist < 3) dist += r.period;   // always a visible slow-down
@@ -3183,11 +3298,14 @@ function runSyncedMobileSpin(snap) {
   document.getElementById("remoteSpinPrize").textContent = `${isGrand ? "👑 " : "🎁 "}${pr.name || "กำลังสุ่มรางวัล"}`;
   document.getElementById("remoteSpinPhase").textContent = "✨ กำลังหมุนสุ่มพร้อมหน้าจอหลัก...";
 
-  const winners = Array.isArray(snap.winners) ? snap.winners : [];
-  if (!winners.length) {
+  // the phone shows no names while spinning, so it only needs the result at the end
+  const realWinners = Array.isArray(snap.winners) ? snap.winners : [];
+  const winnerCount = realWinners.length || Number(snap.winner_count) || 0;
+  if (!winnerCount) {
     remoteSync.remoteSpinActive = false;
     return;
   }
+  const winners = realWinners.length ? realWinners : [spinPlaceholder()];
   const candidates = Array.isArray(snap.spin_candidates) && snap.spin_candidates.length ? snap.spin_candidates : [...winners];
 
   const warmUp = [340, 280, 220, 180];
@@ -3209,10 +3327,11 @@ function runSyncedMobileSpin(snap) {
     if (step < delays.length) {
       remoteSync.remoteSpinTimer = setTimeout(runStep, delay);
     } else {
-      document.getElementById("remoteSpinPhase").textContent = `🎯 หยุดที่: ${winners[0].full_name}!`;
-      remoteSync.remoteSpinTimer = setTimeout(() => {
+      document.getElementById("remoteSpinPhase").textContent = "🎯 กำลังเปิดผล...";
+      remoteSync.remoteSpinTimer = setTimeout(async () => {
+        const ws = await revealSpinWinners(() => remoteSync.remoteSpinActive);
         remoteSync.remoteSpinActive = false;
-        renderMobileWinners(snap);
+        if (ws && ws.length) renderMobileWinners({ ...snap, winners: ws, status: "announced" });
       }, 1100);
     }
   };
