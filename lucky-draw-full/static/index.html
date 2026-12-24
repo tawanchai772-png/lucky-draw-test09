@@ -254,6 +254,10 @@
       <section id="tab-history" class="panel hidden">
         <div class="panel-header">
           <h2 class="panel-title">ประวัติผู้ได้รับรางวัล</h2>
+    <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="undoLastRound()">↩️ ยกเลิกรอบล่าสุด</button>
+      <button type="button" class="btn btn-gold btn-sm" onclick="openReceipts()">🧾 ใบรับของรางวัล (พิมพ์ / PDF)</button>
+    </div>
           <div class="toolbar">
             <input id="historySearch" class="input" type="search" placeholder="🔍 ค้นหาผู้ชนะ / รางวัล..." oninput="renderWinnersTable()" />
             <select id="historyFilterType" onchange="renderWinnersTable()">
@@ -341,6 +345,7 @@
                 </label>
               </div>
             </div>
+            <label class="set-check"><input type="checkbox" id="setAutoBackup" /> 💾 สำรองข้อมูลอัตโนมัติทุกครั้งที่สุ่มเสร็จ 1 รอบ</label>
             <div class="form-group">
               <label>ชื่อที่แสดงบนแท็บเบราว์เซอร์</label>
               <input id="setPageTitle" class="input" type="text" placeholder="เว้นว่าง = ใช้ชื่อเริ่มต้นของระบบ" />

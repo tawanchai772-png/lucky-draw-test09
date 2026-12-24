@@ -711,6 +711,8 @@ function applySettingsToUI() {
   document.getElementById("setOrgName").value = s.org_name || "";
   document.getElementById("setThemeColor").value = s.theme_color || "gold-black";
   document.getElementById("setAnimSpeed").value = s.animation_speed || "normal";
+  const autoBk = document.getElementById("setAutoBackup");
+  if (autoBk) autoBk.checked = !!s.auto_backup;
   const spinSel = document.getElementById("setSpinSeconds");
   if (spinSel) spinSel.value = String(s.spin_seconds || 5);
   const drawSpin = document.getElementById("drawSpinSelect");
@@ -739,6 +741,7 @@ async function saveSettings() {
     theme_color: document.getElementById("setThemeColor").value,
     animation_speed: document.getElementById("setAnimSpeed").value,
     spin_seconds: Number(document.getElementById("setSpinSeconds")?.value) || 5,
+    auto_backup: !!document.getElementById("setAutoBackup")?.checked,
     org_logo: document.getElementById("setOrgLogo").value.trim(),
     bg_image: document.getElementById("setBgImage").value.trim(),
     page_title: document.getElementById("setPageTitle").value.trim(),
@@ -2094,6 +2097,45 @@ async function confirmClearHistory() {
 }
 
 /* -------------------- BACKUP & RESTORE -------------------- */
+async function undoLastRound() {
+  if (!confirm("ยกเลิกรอบล่าสุดทั้งหมด? ผู้โชคดีรอบนั้นจะถูกลบออกจากประวัติ และโควตาจะคืนกลับ")) return;
+  try {
+    const res = await apiFetch("/api/winners/undo-last", { method: "POST" });
+    showToast(`ยกเลิกรอบล่าสุดแล้ว (${res.removed} รายการ)`);
+    await Promise.allSettled([loadWinners(), loadPrizes()]);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function openReceipts() {
+  window.open("/api/receipts", "_blank");
+}
+
+// after a round is announced, save a backup file by itself (when the setting is on)
+async function autoBackupAfterRound() {
+  if (!appState.settings || !appState.settings.auto_backup) return;
+  try {
+    const res = await fetch("/api/backup/export");
+    if (!res.ok) throw new Error("สำรองอัตโนมัติไม่สำเร็จ");
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lucky-draw-backup-${Date.now()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const stamp = new Date().toLocaleString("th-TH");
+    apiFetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ last_backup_at: stamp }) })
+      .then(() => { appState.settings = { ...(appState.settings || {}), last_backup_at: stamp }; })
+      .catch(() => {});
+    showToast("💾 สำรองข้อมูลอัตโนมัติแล้ว");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
 function downloadBackup() {
   window.location.href = "/api/backup/export";
   // remember the moment of the backup so the reminder on the welcome page stays accurate
@@ -3050,6 +3092,7 @@ function runSyncedPresentationSpin(snap) {
     document.getElementById("drawPhaseLabel").textContent = `🎯 ผู้โชคดี ${finalWinners.length} คน — กำลังประกาศผล!`;
     await new Promise((r) => setTimeout(r, 1100));
     syncRemoteCloseWinner("announced");
+    autoBackupAfterRound();
     showWinnerAnnouncement(finalWinners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
     hideDrawWheels();
     await Promise.allSettled([loadPrizes(), loadWinners()]);

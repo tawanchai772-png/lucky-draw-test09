@@ -5,6 +5,7 @@ Full-stack Web Application: Backend + SQLite Database + Image Processing + Excel
 """
 
 import csv
+import html as _html_mod
 import hmac
 import http.cookies
 import datetime
@@ -166,6 +167,7 @@ DEFAULT_SETTINGS = {
     "spin_sound": "tick",
     "page_title": "",
     "last_backup_at": "",
+    "auto_backup": False,
     "favicon_url": "",
     "win_sound": "fanfare",
     "event_name": "งานเลี้ยงสังสรรค์ปีใหม่ ประจำปี 2569",
@@ -891,6 +893,7 @@ OP_COOKIE = "ld_op"
 OP_SESSIONS: dict[str, float] = {}
 PROTECTED_READ_PATHS = (
     "/api/audit",
+    "/api/receipts",
     "/api/remote-pin",
     "/api/participants",
     "/api/winners/export",
@@ -1163,6 +1166,40 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                     return self.send_error(HTTPStatus.NOT_FOUND)
                 ctype, _ = mimetypes.guess_type(str(file_path))
                 return self._send_bytes(file_path.read_bytes(), ctype or "application/octet-stream")
+
+            if path == "/api/receipts":
+                conn = get_db_connection()
+                try:
+                    rows = conn.execute(
+                        "SELECT full_name, employee_id, department, prize_name, won_at, claim_status FROM winners "
+                        "WHERE COALESCE(status, 'won') = 'won' ORDER BY id ASC"
+                    ).fetchall()
+                    s = get_all_settings(conn)
+                finally:
+                    conn.close()
+                esc = lambda v: _html_mod.escape(str(v or ""))
+                body = "".join(
+                    f"<tr><td>{i+1}</td><td>{esc(r['full_name'])}</td><td>{esc(r['employee_id'])}</td>"
+                    f"<td>{esc(r['department'])}</td><td>{esc(r['prize_name'])}</td>"
+                    f"<td class='sig'></td></tr>"
+                    for i, r in enumerate(rows)
+                )
+                page = f"""<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบรับของรางวัล</title>
+<style>
+body{{font-family:'Sarabun','Noto Sans Thai',sans-serif;margin:24px;color:#111}}
+h1{{font-size:20px;margin:0 0 4px}} .sub{{color:#555;margin-bottom:14px;font-size:13px}}
+table{{width:100%;border-collapse:collapse;font-size:13px}}
+th,td{{border:1px solid #999;padding:7px 8px;text-align:left;vertical-align:middle}}
+th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
+@media print{{ body{{margin:10mm}} }}
+</style></head><body>
+<h1>ใบรับของรางวัล — {esc(s.get('event_name') or '')}</h1>
+<div class="sub">กรุณาลงลายมือชื่อเมื่อรับของรางวัลเรียบร้อย · รวม {len(rows)} รายการ</div>
+<table><thead><tr><th>#</th><th>ชื่อ-นามสกุล</th><th>รหัสพนักงาน</th><th>แผนก</th><th>รางวัล</th><th>ลายมือชื่อผู้รับ</th></tr></thead>
+<tbody>{body}</tbody></table>
+<script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300));</script>
+</body></html>""".encode("utf-8")
+                return self._send_bytes(page, "text/html; charset=utf-8")
 
             if path == "/api/audit":
                 conn = get_db_connection()
@@ -1481,6 +1518,29 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 return
             if self._deny_if_not_admin("POST", path):
                 return
+            if path == "/api/winners/undo-last":
+                with REMOTE_LOCK:
+                    last = REMOTE_STATE.get("last_round")
+                if not last or not last.get("ids"):
+                    return self._send_json({"error": "ไม่มีรอบล่าสุดให้ยกเลิก"}, status=409)
+                conn = get_db_connection()
+                try:
+                    conn.execute("BEGIN IMMEDIATE")
+                    conn.executemany("DELETE FROM winners WHERE id = ?", [(i,) for i in last["ids"]])
+                    conn.execute("COMMIT")
+                except Exception as e:
+                    conn.execute("ROLLBACK")
+                    return self._send_json({"error": str(e)}, status=500)
+                finally:
+                    conn.close()
+                with REMOTE_LOCK:
+                    REMOTE_STATE["last_round"] = None
+                    REMOTE_STATE["status"] = "ready"
+                    REMOTE_STATE["winners"] = []
+                refresh_remote_prize_snapshot()
+                bump_data_rev()
+                return self._send_json({"status": "undone", "removed": len(last["ids"]), "timestamp": now_iso()})
+
             if path == "/api/remote/reveal":
                 with REMOTE_LOCK:
                     st = REMOTE_STATE.get("status")
@@ -1595,6 +1655,11 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 with REMOTE_LOCK:
                     if next_status == "announced":
                         REMOTE_STATE["status"] = "announced"
+                        REMOTE_STATE["last_round"] = {
+                            "ids": [w.get("winner_id") for w in (REMOTE_STATE.get("winners") or []) if w.get("winner_id")],
+                            "prize_id": REMOTE_STATE.get("prize_id"),
+                            "at": now_iso(),
+                        }
                     elif next_status == "idle" or not REMOTE_STATE.get("prize_id"):
                         REMOTE_STATE["status"] = "idle"
                         REMOTE_STATE["prize_id"] = None
