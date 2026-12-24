@@ -278,32 +278,6 @@
             </div>
             <button class="btn btn-danger-solid btn-sm hist-danger" onclick="openClearHistoryModal()">🗑️ ล้างประวัติการสุ่ม</button>
           </div>
-          <div class="toolbar">
-            <button class="btn btn-red btn-sm" onclick="openClearPrizesModal()">🗑️ ล้างรายการรางวัล</button>
-            <button class="btn btn-gold" onclick="openPrizeModal()">+ เพิ่มรายการรางวัล</button>
-          </div>
-        </div>
-        <div id="adminPrizeGrid" class="table-wrap"></div>
-      </section>
-
-      <!-- TAB 4: HISTORY & CLEAR -->
-      <section id="tab-history" class="panel hidden">
-        <div class="panel-header">
-          <h2 class="panel-title">ประวัติผู้ได้รับรางวัล</h2>
-          <div class="toolbar">
-            <input id="historySearch" class="input" type="search" placeholder="🔍 ค้นหาผู้ชนะ / รางวัล..." oninput="renderWinnersTable()" />
-            <select id="historyFilterType" onchange="renderWinnersTable()">
-              <option value="">ทุกสถานะ</option>
-              <option value="normal">รางวัลธรรมดา</option>
-              <option value="grand">รางวัลใหญ่ (Grand Prize)</option>
-              <option value="pending">🎉 ถูกรางวัล (รอรับ)</option>
-              <option value="received">✅ รับแล้ว</option>
-              <option value="not_received">❌ ยังไม่ได้รับ</option>
-              <option value="absent">ไม่อยู่ / สละสิทธิ์</option>
-            </select>
-            <a class="btn btn-gold btn-sm" href="/api/winners/export" download>📊 ส่งออก Excel (.xlsx)</a>
-            <button class="btn btn-red btn-sm" onclick="openClearHistoryModal()">🗑️ ล้างประวัติการสุ่ม</button>
-          </div>
         </div>
         <div id="historyClaimSummary" class="claim-summary-grid hidden"></div>
         <div class="table-wrap">
@@ -346,6 +320,13 @@
           </div>
           <div id="remotePinState" style="font-size:0.88rem;font-weight:700;"></div>
         </div>
+        <div class="set-card" style="margin-top:16px;">
+          <div class="set-card-title">📜 ประวัติการทำงานของระบบ (Audit log)</div>
+          <p style="font-size:0.84rem;color:var(--text-muted);margin:0;">บันทึกทุกการเพิ่ม แก้ไข ลบ การบันทึกการตั้งค่า การเข้า-ออกระบบ พร้อมเวลาและ IP ของเครื่องที่ทำ (300 รายการล่าสุด)</p>
+          <div><button type="button" class="btn btn-outline btn-sm" onclick="loadAuditLog()">🔄 โหลดประวัติ</button></div>
+          <div id="auditLogBox" class="audit-box"></div>
+        </div>
+
         <div class="set-groups">
           <div class="set-card">
             <div class="set-card-title">🏷️ ข้อมูลกิจกรรม</div>
@@ -445,21 +426,6 @@
             <label class="set-check"><input type="checkbox" id="setFireworksEnabled" /> 🎆 พลุ (Fireworks)</label>
             <label class="set-check"><input type="checkbox" id="setConfettiEnabled" /> 🎊 กระดาษโปรย (Confetti)</label>
           </div>
-        </div>
-
-        <div class="manual-entry-card" style="margin-top:16px;">
-          <div>
-            <div class="manual-entry-title">📖 คู่มือการใช้งานระบบ</div>
-            <div class="manual-entry-desc">อธิบายการใช้งานตั้งแต่ต้นจนจบ สำหรับผู้ใช้งานครั้งแรก — ตั้งแต่นำเข้ารายชื่อ ตั้งค่ารางวัล เชื่อมมือถือ สุ่มรางวัล จนถึงติดตามสถานะการรับของรางวัล</div>
-          </div>
-          <button class="btn btn-gold" onclick="openModal('manualModal')">เปิดคู่มือ</button>
-        </div>
-
-        <div class="set-card" style="margin-top:16px;">
-          <div class="set-card-title">📜 ประวัติการทำงานของระบบ (Audit log)</div>
-          <p style="font-size:0.84rem;color:var(--text-muted);margin:0;">บันทึกทุกการเพิ่ม แก้ไข ลบ การบันทึกการตั้งค่า การเข้า-ออกระบบ พร้อมเวลาและ IP ของเครื่องที่ทำ (300 รายการล่าสุด)</p>
-          <div><button type="button" class="btn btn-outline btn-sm" onclick="loadAuditLog()">🔄 โหลดประวัติ</button></div>
-          <div id="auditLogBox" class="audit-box"></div>
         </div>
 
         <div class="set-card" style="margin-top:16px;">
