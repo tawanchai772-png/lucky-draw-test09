@@ -1178,10 +1178,15 @@ class LuckyDrawHandler(BaseHTTPRequestHandler):
                 finally:
                     conn.close()
                 esc = lambda v: _html_mod.escape(str(v or ""))
+                show_emp = any(str(r["employee_id"] or "").strip() for r in rows)
+                show_dept = any(str(r["department"] or "").strip() for r in rows)
+                head_cells = "<th>#</th><th>ชื่อ-นามสกุล</th>" + ("<th>รหัสพนักงาน</th>" if show_emp else "") \
+                    + ("<th>แผนก</th>" if show_dept else "") + "<th>รางวัล</th><th>ลายมือชื่อผู้รับ</th>"
                 body = "".join(
-                    f"<tr><td>{i+1}</td><td>{esc(r['full_name'])}</td><td>{esc(r['employee_id'])}</td>"
-                    f"<td>{esc(r['department'])}</td><td>{esc(r['prize_name'])}</td>"
-                    f"<td class='sig'></td></tr>"
+                    f"<tr><td>{i+1}</td><td>{esc(r['full_name'])}</td>"
+                    + (f"<td>{esc(r['employee_id'])}</td>" if show_emp else "")
+                    + (f"<td>{esc(r['department'])}</td>" if show_dept else "")
+                    + f"<td>{esc(r['prize_name'])}</td><td class='sig'></td></tr>"
                     for i, r in enumerate(rows)
                 )
                 page = f"""<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบรับของรางวัล</title>
@@ -1195,7 +1200,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
 </style></head><body>
 <h1>ใบรับของรางวัล — {esc(s.get('event_name') or '')}</h1>
 <div class="sub">กรุณาลงลายมือชื่อเมื่อรับของรางวัลเรียบร้อย · รวม {len(rows)} รายการ</div>
-<table><thead><tr><th>#</th><th>ชื่อ-นามสกุล</th><th>รหัสพนักงาน</th><th>แผนก</th><th>รางวัล</th><th>ลายมือชื่อผู้รับ</th></tr></thead>
+<table><thead><tr>{head_cells}</tr></thead>
 <tbody>{body}</tbody></table>
 <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),300));</script>
 </body></html>""".encode("utf-8")
@@ -1428,18 +1433,25 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                     wb = openpyxl.Workbook()
                     ws = wb.active
                     ws.title = "ประวัติผู้ได้รับรางวัล"
-                    headers = [
-                        "ลำดับ",
-                        "ชื่อรางวัล",
-                        "ประเภทรางวัล",
-                        "สถานะ",
-                        "สถานะการรับของรางวัล",
-                        "รหัสพนักงาน",
-                        "ชื่อ-นามสกุล",
-                        "ตำแหน่ง",
-                        "แผนก",
-                        "วันที่และเวลาที่ได้รับรางวัล",
-                    ]
+                    headers = ["ลำดับ", "ชื่อรางวัล", "ประเภทรางวัล", "สถานะ", "สถานะการรับของรางวัล",
+                               "รหัสพนักงาน", "ชื่อ-นามสกุล", "ตำแหน่ง", "แผนก", "วันที่และเวลาที่ได้รับรางวัล"]
+                    data_rows = []
+                    for idx, r in enumerate(rows, start=1):
+                        ptype_th = "รางวัลใหญ่ (Grand Prize)" if r["prize_type"] == "grand" else "รางวัลธรรมดา"
+                        st_label = "ไม่อยู่ / สละสิทธิ์" if (r["status"] if "status" in r.keys() else "won") == "absent" else "ได้รับรางวัล"
+                        claim_raw = (r["claim_status"] if "claim_status" in r.keys() and r["claim_status"] else "pending")
+                        claim_label = {"received": "รับแล้ว", "not_received": "ยังไม่ได้รับ"}.get(claim_raw, "รอดำเนินการ")
+                        if (r["status"] if "status" in r.keys() else "won") == "absent":
+                            claim_label = "-"
+                        data_rows.append([idx, r["prize_name"], ptype_th, st_label, claim_label,
+                                          r["employee_id"] or "", r["full_name"], r["position"] or "",
+                                          r["department"] or "", r["won_at"]])
+                    # ALWAYS keep: no., prize, name, date. Other columns only when at least one row has a value.
+                    always = {0, 1, 6, 9}
+                    keep = [i for i in range(len(headers))
+                            if i in always or any(str(row[i]).strip() not in ("", "-") for row in data_rows)]
+                    headers = [headers[i] for i in keep]
+                    data_rows = [[row[i] for i in keep] for row in data_rows]
                     ws.append(headers)
                     header_fill = PatternFill(start_color="1F1F2E", end_color="1F1F2E", fill_type="solid")
                     header_font = Font(color="FFD700", bold=True, size=12)
@@ -1448,28 +1460,8 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                         cell.fill = header_fill
                         cell.font = header_font
                         cell.alignment = Alignment(horizontal="center", vertical="center")
-
-                    for idx, r in enumerate(rows, start=1):
-                        ptype_th = "รางวัลใหญ่ (Grand Prize)" if r["prize_type"] == "grand" else "รางวัลธรรมดา"
-                        st_label = "ไม่อยู่ / สละสิทธิ์" if (r["status"] if "status" in r.keys() else "won") == "absent" else "ได้รับรางวัล"
-                        claim_raw = (r["claim_status"] if "claim_status" in r.keys() and r["claim_status"] else "pending")
-                        claim_label = {"received": "รับแล้ว", "not_received": "ยังไม่ได้รับ"}.get(claim_raw, "รอดำเนินการ")
-                        if (r["status"] if "status" in r.keys() else "won") == "absent":
-                            claim_label = "-"
-                        ws.append(
-                            [
-                                idx,
-                                r["prize_name"],
-                                ptype_th,
-                                st_label,
-                                claim_label,
-                                r["employee_id"] or "-",
-                                r["full_name"],
-                                r["position"] or "-",
-                                r["department"] or "-",
-                                r["won_at"],
-                            ]
-                        )
+                    for row in data_rows:
+                        ws.append(row)
 
                     for col in ws.columns:
                         max_len = max(len(str(c.value or "")) for c in col)
@@ -1766,7 +1758,9 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                 # Build shared spin sequence for synchronized animation on projector & mobile
                                 cands = list(filtered_elig)
                                 # Every eligible person once, shuffled (no repeats). The winners are chosen above, not here.
-                                _order = list(cands)
+                                # The people who won in THIS round must not appear as decoys (they would look like a repeat)
+                                _round_ids = {w["participant_id"] for w in winner_payloads}
+                                _order = [c for c in cands if c["id"] not in _round_ids]
                                 secrets.SystemRandom().shuffle(_order)
                                 spin_seq = [
                                     {
