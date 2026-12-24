@@ -713,6 +713,8 @@ function applySettingsToUI() {
   document.getElementById("setAnimSpeed").value = s.animation_speed || "normal";
   const autoBk = document.getElementById("setAutoBackup");
   if (autoBk) autoBk.checked = !!s.auto_backup;
+  const histAuto = document.getElementById("histAutoBackup");
+  if (histAuto) histAuto.checked = !!s.auto_backup;
   const spinSel = document.getElementById("setSpinSeconds");
   if (spinSel) spinSel.value = String(s.spin_seconds || 5);
   const drawSpin = document.getElementById("drawSpinSelect");
@@ -2077,10 +2079,38 @@ async function deleteWinnerRecord(winnerId) {
 }
 
 function openClearHistoryModal() {
+  const inp = document.getElementById("clearConfirmText");
+  if (inp) inp.value = "";
+  checkClearConfirmText();
   openModal("clearHistoryModal");
 }
 
+// two steps: the words must be typed exactly before the delete button is enabled
+function checkClearConfirmText() {
+  const ok = (document.getElementById("clearConfirmText")?.value || "").trim() === "ลบทั้งหมด";
+  const btn = document.getElementById("btnConfirmClearHistory");
+  if (btn) btn.disabled = !ok;
+}
+
+// the switch in the history bar and the setting share one value
+async function setAutoBackupQuick(checked) {
+  appState.settings = { ...(appState.settings || {}), auto_backup: checked };
+  const same = document.getElementById("setAutoBackup");
+  if (same) same.checked = checked;
+  try {
+    await apiFetch("/api/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_backup: checked }),
+    });
+    showToast(checked ? "💾 เปิดการสำรองอัตโนมัติทุกรอบแล้ว" : "ปิดการสำรองอัตโนมัติแล้ว");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
 async function confirmClearHistory() {
+  if ((document.getElementById("clearConfirmText")?.value || "").trim() !== "ลบทั้งหมด") return;
   const scope = document.getElementById("clearScopeSelect").value;
   try {
     const res = await apiFetch("/api/history/clear", {

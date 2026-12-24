@@ -3027,3 +3027,21 @@ button, input, select, textarea { font-family: inherit; }
 @media (max-width: 380px) {
   .topbar-actions .btn, .topbar-group .btn { flex: 1 1 calc(50% - 6px); }
 }
+
+
+/* ==================== HISTORY BARS (tidy and grouped) ==================== */
+.hist-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.hist-filter-bar { margin-bottom: 10px; }
+.hist-filter-bar .input { flex: 1 1 240px; min-width: 0; }
+.hist-action-bar { justify-content: space-between; padding: 10px 12px; margin-bottom: 14px; border-radius: 14px; border: 1px solid var(--border); background: rgba(255,255,255,.03); }
+.hist-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hist-switch { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); font-size: .85rem; font-weight: 700; cursor: pointer; }
+.hist-switch input { width: 16px; height: 16px; accent-color: var(--gold); }
+.hist-danger { margin-left: auto; }
+.btn-danger-solid { background: linear-gradient(135deg,#ef4444,#991b1b); color: #fff; border: none; }
+#btnConfirmClearHistory:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 720px) {
+  .hist-action-bar { flex-direction: column; align-items: stretch; }
+  .hist-danger { margin-left: 0; width: 100%; justify-content: center; }
+  .hist-group { justify-content: center; }
+}

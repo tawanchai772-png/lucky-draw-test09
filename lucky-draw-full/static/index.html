@@ -254,10 +254,42 @@
       <section id="tab-history" class="panel hidden">
         <div class="panel-header">
           <h2 class="panel-title">ประวัติผู้ได้รับรางวัล</h2>
-    <div class="toolbar" style="gap:8px;flex-wrap:wrap;">
-      <button type="button" class="btn btn-outline btn-sm" onclick="undoLastRound()">↩️ ยกเลิกรอบล่าสุด</button>
-      <button type="button" class="btn btn-gold btn-sm" onclick="openReceipts()">🧾 ใบรับของรางวัล (พิมพ์ / PDF)</button>
-    </div>
+          <div class="hist-bar hist-filter-bar">
+            <input id="historySearch" class="input" type="search" placeholder="🔍 ค้นหาผู้ชนะ / รางวัล..." oninput="renderWinnersTable()" />
+            <select id="historyFilterType" onchange="renderWinnersTable()">
+              <option value="">ทุกสถานะ</option>
+              <option value="normal">รางวัลธรรมดา</option>
+              <option value="grand">รางวัลใหญ่ (Grand Prize)</option>
+              <option value="pending">🎉 ถูกรางวัล (รอรับ)</option>
+              <option value="received">✅ รับแล้ว</option>
+              <option value="not_received">❌ ยังไม่ได้รับ</option>
+              <option value="absent">ไม่อยู่ / สละสิทธิ์</option>
+            </select>
+            <a class="btn btn-gold btn-sm" href="/api/winners/export" download>📊 ส่งออก Excel (.xlsx)</a>
+          </div>
+          <div class="hist-bar hist-action-bar">
+            <div class="hist-group">
+              <button type="button" class="btn btn-outline btn-sm" onclick="undoLastRound()">↩️ ยกเลิกรอบล่าสุด</button>
+              <button type="button" class="btn btn-gold btn-sm" onclick="openReceipts()">🧾 ใบรับของรางวัล</button>
+              <label class="hist-switch" title="สำรองไฟล์ .json ให้เองทุกครั้งที่ประกาศผลหนึ่งรอบ">
+                <input type="checkbox" id="histAutoBackup" onchange="setAutoBackupQuick(this.checked)" />
+                <span>💾 สำรองอัตโนมัติทุกรอบ</span>
+              </label>
+            </div>
+            <button class="btn btn-danger-solid btn-sm hist-danger" onclick="openClearHistoryModal()">🗑️ ล้างประวัติการสุ่ม</button>
+          </div>
+          <div class="toolbar">
+            <button class="btn btn-red btn-sm" onclick="openClearPrizesModal()">🗑️ ล้างรายการรางวัล</button>
+            <button class="btn btn-gold" onclick="openPrizeModal()">+ เพิ่มรายการรางวัล</button>
+          </div>
+        </div>
+        <div id="adminPrizeGrid" class="table-wrap"></div>
+      </section>
+
+      <!-- TAB 4: HISTORY & CLEAR -->
+      <section id="tab-history" class="panel hidden">
+        <div class="panel-header">
+          <h2 class="panel-title">ประวัติผู้ได้รับรางวัล</h2>
           <div class="toolbar">
             <input id="historySearch" class="input" type="search" placeholder="🔍 ค้นหาผู้ชนะ / รางวัล..." oninput="renderWinnersTable()" />
             <select id="historyFilterType" onchange="renderWinnersTable()">
@@ -954,9 +986,13 @@
           <option value="all">ล้างประวัติการสุ่มทั้งหมด (คืนสิทธิ์ทุกคน)</option>
         </select>
       </div>
+      <div class="form-group" style="margin-bottom:16px;">
+        <label>พิมพ์คำว่า <b style="color:#ff8a96;">ลบทั้งหมด</b> เพื่อยืนยัน</label>
+        <input id="clearConfirmText" class="input" type="text" autocomplete="off" placeholder="ลบทั้งหมด" oninput="checkClearConfirmText()" />
+      </div>
       <div style="display:flex;justify-content:flex-end;gap:10px;">
         <button class="btn btn-outline" onclick="closeModal('clearHistoryModal')">ยกเลิก</button>
-        <button class="btn btn-red" onclick="confirmClearHistory()">ยืนยันล้างประวัติ</button>
+        <button id="btnConfirmClearHistory" class="btn btn-red" onclick="confirmClearHistory()" disabled>ยืนยันล้างประวัติ</button>
       </div>
     </div>
   </div>
