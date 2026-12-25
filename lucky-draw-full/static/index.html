@@ -990,27 +990,28 @@
 
       <!-- Ready to press START -->
       <div id="remoteReadyWrap" class="hidden" style="width:100%;">
-        <div id="remotePrizePill" class="remote-prize-pill">🎁 รางวัล</div>
-        <div id="remotePrizeQuota" style="font-size:0.92rem;color:#cbd5e1;margin-bottom:8px;">คงเหลือ: -</div>
-        <div class="remote-qty-row">
+        
+      <div id="remotePrizePill" class="remote-prize-pill">🎁 รางวัล</div>
+      <button id="remoteStartBtn" type="button" class="remote-start-btn" onclick="startRemoteDraw()" aria-label="START กดสุ่มรางวัล">
+          <span class="rsb-big">START</span>
+          <span class="rsb-sub">กดสุ่มรางวัล</span>
+        </button>
+      <div id="remotePrizeQuota" style="font-size:0.92rem;color:#cbd5e1;margin-bottom:8px;">คงเหลือ: -</div>
+      <div class="remote-qty-row">
           <label for="remoteDrawCount" style="font-size:0.9rem;color:#ffd700;font-weight:700;">จำนวนสุ่มรอบนี้:</label>
           <input id="remoteDrawCount" type="number" min="1" value="1" />
           <button type="button" class="btn btn-outline btn-sm" onclick="confirmRemoteDrawCount()">✓ ยืนยัน</button>
         </div>
-        <button id="remoteStartBtn" type="button" class="remote-start-btn" onclick="startRemoteDraw()" aria-label="START กดสุ่มรางวัล">
-          <span class="rsb-big">START</span>
-          <span class="rsb-sub">กดสุ่มรางวัล</span>
-        </button>
-        <div id="remoteNoQuotaMsg" class="hidden" style="margin-top:12px;color:#f87171;font-weight:700;font-size:0.9rem;">
+      <div id="remoteNoQuotaMsg" class="hidden" style="margin-top:12px;color:#f87171;font-weight:700;font-size:0.9rem;">
           🔒 รางวัลนี้สุ่มครบจำนวนสูงสุดแล้ว — เลือกรางวัลถัดไปด้านล่าง หรือเพิ่มจำนวนได้ที่หลังบ้าน
         </div>
-        <div id="remotePrizeSwitchWrap" style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,215,0,0.2);width:100%;max-width:340px;margin-left:auto;margin-right:auto;text-align:left;">
+      <div id="remotePrizeSwitchWrap" style="margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,215,0,0.2);width:100%;max-width:340px;margin-left:auto;margin-right:auto;text-align:left;">
           <label for="remotePrizeSelect" style="display:block;font-size:0.82rem;color:#cbd5e1;margin-bottom:6px;">🎁 เปลี่ยนรางวัลจากรีโมท:</label>
           <select id="remotePrizeSelect" class="form-control" style="width:100%;background:rgba(15,23,42,0.9);color:#f8fafc;border:1px solid rgba(255,215,0,0.4);border-radius:10px;padding:10px 12px;font-size:0.95rem;" onchange="remotePickPrize(this.value)">
             <option value="">-- เลือกรางวัล --</option>
           </select>
         </div>
-      </div>
+    </div>
 
       <!-- Synchronized spinning preview -->
       <div id="remoteSpinWrap" class="hidden" style="width:100%;">

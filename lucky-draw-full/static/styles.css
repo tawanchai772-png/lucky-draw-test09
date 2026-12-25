@@ -3168,3 +3168,19 @@ body.theme-light-modern .winner-overlay .winner-prize-label {
 .remote-start-btn:disabled { filter: grayscale(.85) brightness(.7); opacity: .55; cursor: not-allowed; }
 .remote-start-btn .rsb-big { font-size: clamp(2rem, 9vw, 2.8rem); font-weight: 900; letter-spacing: .06em; line-height: 1; }
 .remote-start-btn .rsb-sub { font-size: .92rem; font-weight: 700; opacity: .92; }
+
+/* ==================== PHONE READY SCREEN: compact, top-aligned ==================== */
+#remoteControlMode { justify-content: flex-start !important; padding-top: 12px !important; }
+#remoteReadyWrap {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  margin-top: 0 !important; width: 100%;
+}
+#remoteReadyWrap .remote-prize-pill { margin: 0; width: 100%; max-width: 420px; }
+#remotePrizeQuota { text-align: center; margin: 0 !important; font-size: .88rem !important; }
+#remoteReadyWrap .remote-qty-row { justify-content: center; margin: 0; }
+#remoteReadyWrap .remote-start-btn {
+  width: min(52vw, 200px) !important; margin: 14px auto 6px !important;
+}
+#remoteReadyWrap .remote-start-btn .rsb-big { font-size: clamp(1.6rem, 7vw, 2.1rem); }
+#remoteReadyWrap .remote-start-btn .rsb-sub { font-size: .8rem; }
+#remotePrizeSwitchWrap { margin-top: 6px !important; }
