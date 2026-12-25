@@ -1145,6 +1145,7 @@ async function commitImport() {
 async function loadPrizes() {
   const data = await apiFetch("/api/prizes");
   appState.prizes = data.prizes;
+  (data.prizes || []).forEach((p) => { if (p.won_count > 0) revealedPrizeIds.add(p.id); });
   document.getElementById("tabPrizeCount").textContent = data.prizes.length;
   renderAdminPrizes();
   if (!document.getElementById("presentationMode").classList.contains("hidden")) {
@@ -1247,12 +1248,27 @@ function recalcPrizeQuantity() {
   }
 }
 
+// prizes whose name is hidden stay hidden until a round of that prize is announced
+const revealedPrizeIds = new Set();
+function isPrizeNameHidden(pr) {
+  return !!(pr && pr.hide_name && !revealedPrizeIds.has(pr.id));
+}
+function displayPrizeName(pr) {
+  if (!pr) return "";
+  return isPrizeNameHidden(pr) ? "🎭 รางวัลลับ" : (pr.name || "");
+}
+
 function openPrizeModal(id = null) {
   document.getElementById("editPrizeId").value = id || "";
   const ordEl = document.getElementById("prOrder");
   if (ordEl) {
     const cur = id ? appState.prizes.find((x) => x.id === id) : null;
     ordEl.value = cur && cur.sort_order ? String(cur.sort_order) : "";
+  }
+  const hideEl = document.getElementById("prHideName");
+  if (hideEl) {
+    const cur2 = id ? appState.prizes.find((x) => x.id === id) : null;
+    hideEl.checked = !!(cur2 && cur2.hide_name);
   }
   const adjGroup = document.getElementById("prQtyAdjustGroup");
   const addedGroup = document.getElementById("prAddedQtyGroup");
@@ -1306,6 +1322,7 @@ async function savePrize() {
     name: document.getElementById("prName").value.trim(),
     prize_type: "normal",
     sort_order: document.getElementById("prOrder")?.value.trim() || "",
+    hide_name: !!document.getElementById("prHideName")?.checked,
     quantity: Number(document.getElementById("prQuantity").value) || 1,
     image_path: document.getElementById("prImagePath").value.trim(),
   };
@@ -1355,8 +1372,8 @@ function renderPresentationPrizes() {
       const isGrand = pr.prize_type === "grand";
       return `
       <div class="prize-card ${isGrand ? "grand" : ""}">
-        <h3 class="prize-card-name">${escapeHtml(pr.name)}</h3>
-        <img class="prize-img" src="${escapeHtml(pr.image_path || DEFAULT_PRIZE_IMG)}" onerror="this.src=\x27${DEFAULT_PRIZE_IMG}\x27" alt="${escapeHtml(pr.name)}" />
+        <h3 class="prize-card-name">${escapeHtml(displayPrizeName(pr))}</h3>
+        <img class="prize-img" src="${escapeHtml(isPrizeNameHidden(pr) ? DEFAULT_PRIZE_IMG : (pr.image_path || DEFAULT_PRIZE_IMG))}" onerror="this.src=\x27${DEFAULT_PRIZE_IMG}\x27" alt="${escapeHtml(displayPrizeName(pr))}" />
         <p class="prize-card-eligible">ผู้มีสิทธิ์: ${pr.eligible_count} คน</p>
         <div class="prize-card-left">
           <span class="badge badge-green">เหลือ ${pr.remaining_count} / ${pr.quantity}</span>
@@ -1387,9 +1404,9 @@ async function selectPrizeForDraw(prizeId, skipRemoteSync = false) {
     document.getElementById("presDrawView").classList.remove("hidden");
 
     const isGrand = data.prize.prize_type === "grand";
-    document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${data.prize.name} (เหลือ ${data.prize.remaining_count} รางวัล)`;
+    document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${displayPrizeName(data.prize)} (เหลือ ${data.prize.remaining_count} รางวัล)`;
     document.getElementById("drawPhaseLabel").textContent = `ผู้มีสิทธิ์ลุ้นรางวัลนี้ทั้งหมด ${data.eligible_count} คน — กด START เพื่อเริ่มสุ่ม`;
-    document.getElementById("drawAvatar").src = (data.prize && data.prize.image_path) ? data.prize.image_path : DEFAULT_PRIZE_IMG;
+    document.getElementById("drawAvatar").src = (data.prize && data.prize.image_path && !isPrizeNameHidden(data.prize)) ? data.prize.image_path : DEFAULT_PRIZE_IMG;
     document.getElementById("drawMetaChips").innerHTML = "";
     document.getElementById("btnStartDraw").classList.remove("hidden"); document.getElementById("btnStartFromScreen").classList.remove("hidden");
     const noQuota = data.prize.remaining_count <= 0;
@@ -2819,7 +2836,7 @@ function handlePresentationRemoteSnapshot(snap) {
       }
       updateDrawBatchHint();
       const isGrand = snap.prize.prize_type === "grand";
-      document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
+      document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${displayPrizeName(snap.prize)} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
       const noQuota = snap.prize.remaining_count <= 0;
       applyDrawRemoteReadyUI(noQuota, snap.prize.eligible_count);
       const warnEl = document.getElementById("drawNoQuotaWarning");
@@ -3070,7 +3087,7 @@ function runSyncedPresentationSpin(snap) {
   }
   if (snap.prize) {
     const isGrand = snap.prize.prize_type === "grand";
-    document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${snap.prize.name} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
+    document.getElementById("drawPrizeBanner").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${displayPrizeName(snap.prize)} (เหลือ ${snap.prize.remaining_count} รางวัล)`;
   }
 
   stopDrawTimers();
@@ -3122,6 +3139,7 @@ function runSyncedPresentationSpin(snap) {
     document.getElementById("drawPhaseLabel").textContent = `🎯 ผู้โชคดี ${finalWinners.length} คน — กำลังประกาศผล!`;
     await new Promise((r) => setTimeout(r, 1100));
     syncRemoteCloseWinner("announced");
+    if (snap.prize) revealedPrizeIds.add(snap.prize.id);
     autoBackupAfterRound();
     showWinnerAnnouncement(finalWinners, snap.prize_status || { remaining_count: snap.prize ? snap.prize.remaining_count : 0 });
     hideDrawWheels();
@@ -3368,7 +3386,7 @@ function runSyncedMobileSpin(snap) {
   ["remoteSpinAvatar", "remoteSpinName", "remoteSpinRole"].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
   const pr = snap.prize || {};
   const isGrand = pr.prize_type === "grand";
-  document.getElementById("remoteSpinPrize").textContent = `${isGrand ? "👑 " : "🎁 "}${pr.name || "กำลังสุ่มรางวัล"}`;
+  document.getElementById("remoteSpinPrize").textContent = `${isGrand ? "👑 " : "🎁 "}${isPrizeNameHidden(pr) ? "🎭 รางวัลลับ" : (pr.name || "กำลังสุ่มรางวัล")}`;
   document.getElementById("remoteSpinPhase").textContent = "✨ กำลังหมุนสุ่มพร้อมหน้าจอหลัก...";
 
   // the phone shows no names while spinning, so it only needs the result at the end

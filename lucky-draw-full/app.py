@@ -150,7 +150,7 @@ def refresh_remote_prize_snapshot() -> None:
                 REMOTE_STATE["prize"] = {
                     "id": pr["id"], "name": pr["name"], "prize_type": pr["prize_type"],
                     "quantity": pr["quantity"], "won_count": won_cnt, "remaining_count": remaining,
-                    "eligible_count": len(elig), "image_path": pr["image_path"] or "",
+                    "eligible_count": len(elig), "image_path": pr["image_path"] or "", "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                 }
                 REMOTE_STATE["draw_count"] = max(1, min(REMOTE_STATE.get("draw_count") or 1, remaining or 1))
     finally:
@@ -267,6 +267,10 @@ def init_db() -> None:
         try:
             # pending = not yet handled, received = prize handed over, not_received = did not come to collect
             conn.execute("ALTER TABLE winners ADD COLUMN claim_status TEXT NOT NULL DEFAULT 'pending'")
+        except sqlite3.OperationalError:
+            pass
+        try:
+            conn.execute("ALTER TABLE prizes ADD COLUMN hide_name INTEGER NOT NULL DEFAULT 0")
         except sqlite3.OperationalError:
             pass
         try:
@@ -1330,6 +1334,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                 "image_path": r["image_path"] or "",
                                 "sort_order": r["sort_order"],
                                 "created_at": r["created_at"],
+                                "hide_name": bool(r["hide_name"]) if "hide_name" in r.keys() else False,
                             }
                         )
                     return self._send_json({"prizes": prizes})
@@ -1356,7 +1361,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                 "initial_quantity": (pr["initial_quantity"] if "initial_quantity" in pr.keys() and pr["initial_quantity"] else pr["quantity"]),
                                 "won_count": won_cnt,
                                 "remaining_count": remaining,
-                                "image_path": pr["image_path"] or "",
+                                "image_path": pr["image_path"] or "", "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                             },
                             "eligible": eligible,
                             "eligible_count": len(eligible),
@@ -1588,7 +1593,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                         "won_count": won_cnt,
                         "remaining_count": max(0, pr["quantity"] - won_cnt),
                         "eligible_count": len(elig),
-                        "image_path": pr["image_path"] or "",
+                        "image_path": pr["image_path"] or "", "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                     }
                     draw_count = max(1, min(draw_count, pr_obj["remaining_count"] or 1))
                     with REMOTE_LOCK:
@@ -1782,7 +1787,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                     "won_count": new_won,
                                     "remaining_count": new_rem,
                                     "eligible_count": max(0, len(filtered_elig) - len(winner_payloads)),
-                                    "image_path": pr["image_path"] or "",
+                                    "image_path": pr["image_path"] or "", "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                                 }
                                 with REMOTE_LOCK:
                                     REMOTE_STATE["status"] = "spinning"
@@ -2125,12 +2130,13 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                         sort_order = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM prizes").fetchone()[0]
                     else:
                         sort_order = max(1, int(order_raw))
+                    hide_name = 1 if body.get("hide_name") in (True, 1, "1", "true") else 0
                     cur = conn.execute(
                         """
-                        INSERT INTO prizes (name, prize_type, quantity, initial_quantity, image_path, sort_order, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO prizes (name, prize_type, quantity, initial_quantity, image_path, sort_order, created_at, hide_name)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                        (name, prize_type, quantity, quantity, image_path, sort_order, ts),
+                        (name, prize_type, quantity, quantity, image_path, sort_order, ts, hide_name),
                     )
                     bump_data_rev()  # projector shows the new prize straight away, no refresh needed
                     return self._send_json({"id": cur.lastrowid, "status": "saved", "timestamp": ts}, status=201)
@@ -2701,6 +2707,11 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                     order_raw = body.get("sort_order")
                     if order_raw not in (None, ""):
                         conn.execute("UPDATE prizes SET sort_order = ? WHERE id = ?", (max(1, int(order_raw)), pr_id))
+                    if "hide_name" in body:
+                        conn.execute(
+                            "UPDATE prizes SET hide_name = ? WHERE id = ?",
+                            (1 if body.get("hide_name") in (True, 1, "1", "true") else 0, pr_id),
+                        )
                     conn.execute(
                         "UPDATE prizes SET name = ?, prize_type = ?, quantity = ?, image_path = ? WHERE id = ?",
                         (name, prize_type, quantity, image_path, pr_id),
