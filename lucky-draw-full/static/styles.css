@@ -3133,3 +3133,13 @@ button, input, select, textarea { font-family: inherit; }
 }
 .winner-prize-label::selection { background: transparent; }
 body.theme-light-modern .winner-overlay:not(.grand-mode) .winner-prize-label { color: #2a1700 !important; }
+
+/* prize name badge: dark text so it reads clearly on the gold background */
+.winner-prize-label,
+.winner-overlay .winner-prize-label,
+.winner-overlay.grand-mode .winner-prize-label,
+body.theme-light-modern .winner-overlay .winner-prize-label {
+  color: #000000 !important;
+  text-shadow: none !important;
+  -webkit-text-stroke: 0 !important;
+}
