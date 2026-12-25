@@ -3118,3 +3118,18 @@ button, input, select, textarea { font-family: inherit; }
   #tab-history > .panel-header > .hist-main { grid-template-columns: 1fr; }
   #tab-history > .panel-header > .panel-title { margin-top: 0; }
 }
+
+/* prize name in the winner announcement: a bold gold badge that stands out */
+.winner-prize-label {
+  display: inline-flex !important; align-items: center; gap: 10px;
+  padding: 10px 26px; border-radius: 999px;
+  background: linear-gradient(135deg, #ffe066 0%, #f5b82e 55%, #d98e04 100%);
+  color: #2a1700 !important; font-weight: 900 !important; letter-spacing: .01em;
+  font-size: clamp(1.25rem, 2.6vw, 2.1rem) !important;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.35), 0 0 28px rgba(255,214,0,.75), 0 10px 26px rgba(0,0,0,.45);
+  text-shadow: 0 1px 0 rgba(255,255,255,.45);
+  user-select: none; -webkit-user-select: none;
+  margin-bottom: 18px !important;
+}
+.winner-prize-label::selection { background: transparent; }
+body.theme-light-modern .winner-overlay:not(.grand-mode) .winner-prize-label { color: #2a1700 !important; }
