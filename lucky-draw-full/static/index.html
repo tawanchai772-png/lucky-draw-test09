@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261223a" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261225d" />
 </head>
 <body class="theme-christmas">
   <!-- ==================== WELCOME LANDING SCREEN ==================== -->
@@ -41,6 +41,16 @@
           </button>
         </div>
 
+        <button type="button" class="welcome-unclaimed-entry welcome-public-winners-entry" onclick="openPublicWinnersMode()">
+          <span class="welcome-unclaimed-icon">🏆</span>
+          <span class="welcome-unclaimed-copy">
+            <strong>ผู้ได้รับรางวัล (รับ)</strong>
+            <small>ดูรายชื่อผู้โชคดีที่รอรับของรางวัลแบบเรียลไทม์ (ดูได้อย่างเดียว ไม่ต้องล็อกอิน)</small>
+          </span>
+          <span class="welcome-unclaimed-count" id="welcomePublicWinnersCount">0 คนรอรับ</span>
+          <span class="welcome-unclaimed-arrow">ดูรายชื่อ <b>→</b></span>
+        </button>
+
         <button type="button" class="welcome-unclaimed-entry" onclick="openUnclaimedFromWelcome()">
           <span class="welcome-unclaimed-icon">📦</span>
           <span class="welcome-unclaimed-copy">
@@ -73,6 +83,40 @@
       </aside>
       </div>
 
+    </div>
+  </div>
+
+  <!-- ==================== PUBLIC READ-ONLY WINNERS MODE ==================== -->
+  <div id="publicWinnersMode" class="public-winners-screen hidden">
+    <header class="pw-header">
+      <div class="pw-brand">
+        <img id="pwLogo" class="pres-logo hidden" src="" alt="Logo" />
+        <div>
+          <div id="pwEventName" class="pres-event-name">ผู้ได้รับรางวัล (รับ)</div>
+          <div id="pwOrgName" class="pres-org-name">แสดงรายชื่อผู้โชคดีที่ยังไม่ได้รับของรางวัล (ดูได้อย่างเดียว)</div>
+        </div>
+      </div>
+      <div class="pw-controls">
+        <span class="pw-live-pill">🟢 อัปเดตอัตโนมัติ</span>
+        <span class="pw-total-pill">⏳ รอรับ <strong id="pwTotalCount">0</strong> คน</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="refreshPublicWinners(true)">🔄 รีเฟรช</button>
+        <button type="button" class="btn btn-gold btn-sm" onclick="switchMode('welcome')">🏠 กลับหน้าแรก</button>
+      </div>
+    </header>
+
+    <div class="pw-toolbar">
+      <input type="search" id="pwSearch" autocomplete="off" class="pw-search-input" placeholder="🔍 ค้นหาชื่อ, รหัสพนักงาน, แผนก หรือชื่อรางวัล..." oninput="renderPublicWinnersBoard()" />
+      <div class="pw-mode-note">หน้านี้แสดงเฉพาะรายชื่อที่สุ่มได้และยังรอรับรางวัล (อัปเดตสดอัตโนมัติ)</div>
+    </div>
+
+    <div class="pw-grid pw-grid-single">
+      <aside class="pres-winners-side normal-side pw-projector-table">
+        <div class="pres-side-title">
+          <span>ผู้ได้รับรางวัล (รับ)</span>
+          <span class="badge badge-gold" id="pwSingleCount">0</span>
+        </div>
+        <div id="pwWinnersList" class="pres-side-list"></div>
+      </aside>
     </div>
   </div>
 
@@ -1100,6 +1144,6 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-  <script src="/static/app.js?v=20261223a"></script>
+  <script src="/static/app.js?v=20261225d"></script>
 </body>
 </html>

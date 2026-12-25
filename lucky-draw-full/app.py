@@ -1315,10 +1315,16 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                         """
                     ).fetchall()
                     prizes = []
+                    # winners of the round that is still spinning are stored already; they are not "announced" yet
+                    with REMOTE_LOCK:
+                        _spin_on = REMOTE_STATE.get("status") == "spinning"
+                        _spin_pid = REMOTE_STATE.get("prize_id")
+                        _spin_n = len(REMOTE_STATE.get("winners") or []) if _spin_on else 0
                     for r in rows:
                         qty = r["quantity"]
                         init_qty = (r["initial_quantity"] if "initial_quantity" in r.keys() and r["initial_quantity"] else qty)
                         won = r["won_count"]
+                        announced_won = max(0, won - _spin_n) if (_spin_on and _spin_pid == r["id"]) else won
                         elig = len(get_eligible_participants(conn, r["id"], r["prize_type"]))
                         prizes.append(
                             {
@@ -1329,6 +1335,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                 "initial_quantity": init_qty,
                                 "added_quantity": max(0, qty - init_qty),
                                 "won_count": won,
+                                "revealed_count": announced_won,
                                 "remaining_count": max(0, qty - won),
                                 "eligible_count": elig,
                                 "image_path": r["image_path"] or "",
@@ -1360,6 +1367,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                                 "quantity": pr["quantity"],
                                 "initial_quantity": (pr["initial_quantity"] if "initial_quantity" in pr.keys() and pr["initial_quantity"] else pr["quantity"]),
                                 "won_count": won_cnt,
+                                "revealed_count": (won_cnt - len(REMOTE_STATE.get("winners") or []) if (REMOTE_STATE.get("status") == "spinning" and REMOTE_STATE.get("prize_id") == pr["id"]) else won_cnt),
                                 "remaining_count": remaining,
                                 "image_path": pr["image_path"] or "", "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                             },
@@ -1587,6 +1595,7 @@ th{{background:#f1f1f1}} td.sig{{height:38px;width:190px}}
                     elig = get_eligible_participants(conn, int(prize_id), pr["prize_type"])
                     pr_obj = {
                         "id": pr["id"],
+                        "hide_name": bool(pr["hide_name"]) if "hide_name" in pr.keys() else False,
                         "name": pr["name"],
                         "prize_type": pr["prize_type"],
                         "quantity": pr["quantity"],

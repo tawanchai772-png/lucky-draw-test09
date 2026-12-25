@@ -338,6 +338,10 @@ async function restoreView() {
     if (v.tab) switchTab(v.tab);
     return;
   }
+  if (v.mode === "public-winners") {
+    switchMode("public-winners", { restore: true });
+    return;
+  }
   if (v.mode === "presentation") {
     switchMode("presentation", { restore: true });
     const prizeId = Number(v.prizeId) || null;
@@ -469,6 +473,7 @@ async function initApp() {
     await initRemoteMode();
     return;
   }
+  const isPublicWinners = urlParams.get("mode") === "winners" || window.location.pathname === "/winners";
   try {
     await loadAuthStatus();
     const loaders = [loadSettings(), loadPrizes(), loadWinners()];
@@ -477,7 +482,11 @@ async function initApp() {
     setSaveStatus("saved", "บันทึกอัตโนมัติพร้อมใช้งาน ✓");
     updateWelcomeSummary();
     try {
-      await restoreView();
+      if (isPublicWinners) {
+        switchMode("public-winners");
+      } else {
+        await restoreView();
+      }
     } catch (restoreErr) {
       // Only when something really breaks do we fall back to the first page
       clearView();
@@ -529,11 +538,11 @@ function updateWelcomeSummary() {
   if (pEl) pEl.textContent = String((appState.participants || []).length);
   if (prEl) prEl.textContent = String((appState.prizes || []).length);
   if (wEl) wEl.textContent = String((appState.winners || []).filter((w) => (w.status || "won") === "won").length);
+  const pendingCnt = (appState.winners || []).filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length;
   const unclaimedEl = document.getElementById("welcomeUnclaimedCount");
-  if (unclaimedEl) {
-    const pending = (appState.winners || []).filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length;
-    unclaimedEl.textContent = `${pending} คนรอรับ`;
-  }
+  if (unclaimedEl) unclaimedEl.textContent = `${pendingCnt} คนรอรับ`;
+  const pubWinEl = document.getElementById("welcomePublicWinnersCount");
+  if (pubWinEl) pubWinEl.textContent = `${pendingCnt} คนรอรับ`;
 }
 
 function switchMode(mode, opts = {}) {
@@ -545,18 +554,35 @@ function switchMode(mode, opts = {}) {
   const welcome = document.getElementById("welcomeMode");
   const admin = document.getElementById("adminMode");
   const pres = document.getElementById("presentationMode");
+  const pubWin = document.getElementById("publicWinnersMode");
   if (mode === "welcome") {
     stopUnclaimedLiveRefresh();
+    stopPublicWinnersLiveRefresh();
     admin?.classList.add("hidden");
     pres?.classList.add("hidden");
+    pubWin?.classList.add("hidden");
     welcome?.classList.remove("hidden");
     presSparkleRunning = false;
     stopDrawTimers();
     stopRemoteSubscription();
     updateWelcomeSummary();
-  } else if (mode === "presentation") {
+  } else if (mode === "public-winners") {
+    stopUnclaimedLiveRefresh();
     welcome?.classList.add("hidden");
     admin?.classList.add("hidden");
+    pres?.classList.add("hidden");
+    pubWin?.classList.remove("hidden");
+    presSparkleRunning = false;
+    stopDrawTimers();
+    stopRemoteSubscription();
+    syncPublicWinnersHeader();
+    refreshPublicWinners(false);
+    startPublicWinnersLiveRefresh();
+  } else if (mode === "presentation") {
+    stopPublicWinnersLiveRefresh();
+    welcome?.classList.add("hidden");
+    admin?.classList.add("hidden");
+    pubWin?.classList.add("hidden");
     pres?.classList.remove("hidden");
     renderPresentationPrizes();
     if (opts.restore) {
@@ -568,8 +594,10 @@ function switchMode(mode, opts = {}) {
     startPresSparkles();
     startRemoteSubscription(handlePresentationRemoteSnapshot);
   } else {
+    stopPublicWinnersLiveRefresh();
     welcome?.classList.add("hidden");
     pres?.classList.add("hidden");
+    pubWin?.classList.add("hidden");
     admin?.classList.remove("hidden");
     presSparkleRunning = false;
     stopDrawTimers();
@@ -1145,7 +1173,8 @@ async function commitImport() {
 async function loadPrizes() {
   const data = await apiFetch("/api/prizes");
   appState.prizes = data.prizes;
-  (data.prizes || []).forEach((p) => { if (p.won_count > 0) revealedPrizeIds.add(p.id); });
+  // only prizes with an ANNOUNCED round are revealed (the spinning round does not count)
+  (data.prizes || []).forEach((p) => { if ((p.revealed_count || 0) > 0) revealedPrizeIds.add(p.id); });
   document.getElementById("tabPrizeCount").textContent = data.prizes.length;
   renderAdminPrizes();
   if (!document.getElementById("presentationMode").classList.contains("hidden")) {
@@ -1892,6 +1921,9 @@ async function loadWinners() {
   const unclaimedCount = document.getElementById("tabUnclaimedCount");
   const openCount = list.filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received").length;
   if (unclaimedCount) unclaimedCount.textContent = String(openCount);
+  const pubWinBadge = document.getElementById("welcomePublicWinnersCount");
+  if (pubWinBadge) pubWinBadge.textContent = `${openCount} คนรอรับ`;
+  renderPublicWinnersBoard();
   const welcomeCount = document.getElementById("welcomeUnclaimedCount");
   if (welcomeCount) welcomeCount.textContent = `${openCount} คนรอรับ`;
 }
@@ -3309,7 +3341,7 @@ function handleMobileRemoteSnapshot(snap) {
 
   const pr = snap.prize;
   const isGrand = pr.prize_type === "grand";
-  document.getElementById("remotePrizePill").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${pr.name}`;
+  document.getElementById("remotePrizePill").textContent = `${isGrand ? "👑 GRAND PRIZE: " : "🎁 "}${displayPrizeName(pr)}`;
   document.getElementById("remotePrizeQuota").textContent = `คงเหลือ ${pr.remaining_count} / ${pr.quantity} รางวัล • ผู้มีสิทธิ์ ${pr.eligible_count} คน`;
 
   const cntInp = document.getElementById("remoteDrawCount");
@@ -3437,7 +3469,8 @@ function renderMobileWinners(snap) {
 
   const winners = snap.winners || [];
   const pr = snap.prize || {};
-  document.getElementById("remoteWinnerPrize").textContent = `${pr.prize_type === "grand" ? "👑 " : "🎁 "}${pr.name || ""} (${winners.length} รางวัล)`;
+  if (snap.prize) revealedPrizeIds.add(snap.prize.id);   // announced: the name may show now
+document.getElementById("remoteWinnerPrize").textContent = `${pr.prize_type === "grand" ? "👑 " : "🎁 "}${pr.name || ""} (${winners.length} รางวัล)`;
   const hintEl = document.getElementById("remoteWinnerHint");
   if (hintEl) hintEl.classList.toggle("hidden", winners.length <= 1);
 
@@ -3948,12 +3981,17 @@ function confirmAllUnclaimed() {
 
   function step(ts) {
     const presEl = document.getElementById("presentationMode");
-    const isVisible = presEl && !presEl.classList.contains("hidden");
+    const pwEl = document.getElementById("publicWinnersMode");
+    const presVisible = presEl && !presEl.classList.contains("hidden");
+    const pwVisible = pwEl && !pwEl.classList.contains("hidden");
+    const activeIds = [];
+    if (presVisible) activeIds.push("presGrandWinnersList", "presNormalWinnersList");
+    if (pwVisible) activeIds.push("pwWinnersList");
     const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0.016;
     lastTs = ts;
 
-    if (isVisible) {
-      ["presGrandWinnersList", "presNormalWinnersList"].forEach((id) => {
+    if (activeIds.length) {
+      activeIds.forEach((id) => {
         const el = document.getElementById(id);
         if (!el) return;
         setupList(el);
@@ -4045,4 +4083,118 @@ async function quickChangeTheme(themeKey) {
   } catch (_) {}
   const t = THEMES.find((x) => x.key === themeKey);
   showToast(`เปลี่ยนธีมเป็น ${t ? t.label : themeKey} แล้ว`);
+}
+
+
+/* ==================== PUBLIC READ-ONLY WINNERS MODE ("ผู้ได้รับรางวัล (รอรับ)") ==================== */
+let publicWinnersPollTimer = null;
+let publicWinnersLastRev = null;
+let publicWinnersLastVersion = null;
+
+function openPublicWinnersMode() {
+  switchMode("public-winners");
+}
+
+function syncPublicWinnersHeader() {
+  const s = appState.settings || {};
+  const evEl = document.getElementById("pwEventName");
+  const orgEl = document.getElementById("pwOrgName");
+  const logoEl = document.getElementById("pwLogo");
+  if (evEl) evEl.textContent = s.event_name ? `🏆 ${s.event_name} — ผู้ได้รับรางวัล (รับ)` : "🏆 ผู้ได้รับรางวัล (รับ)";
+  if (orgEl) orgEl.textContent = s.org_name ? `${s.org_name} • ดูรายชื่อผู้โชคดีที่รอรับรางวัล (ดูได้อย่างเดียว)` : "แสดงรายชื่อผู้โชคดีที่ยังไม่ได้รับของรางวัล (ดูได้อย่างเดียว)";
+  if (logoEl) {
+    if (s.org_logo) {
+      logoEl.src = normalizeImgUrl(s.org_logo);
+      logoEl.classList.remove("hidden");
+    } else {
+      logoEl.classList.add("hidden");
+    }
+  }
+}
+
+async function refreshPublicWinners(showFeedback = false) {
+  try {
+    await loadWinners();
+    if (showFeedback) showToast("อัปเดตรายชื่อผู้ได้รับรางวัลล่าสุดแล้ว");
+  } catch (err) {
+    if (showFeedback) showToast("ไม่สามารถโหลดรายชื่อได้: " + (err.message || ""), true);
+  }
+}
+
+function startPublicWinnersLiveRefresh() {
+  stopPublicWinnersLiveRefresh();
+  publicWinnersLastRev = null;
+  publicWinnersLastVersion = null;
+  // Live SSE updates when a round finishes or admin updates claim status
+  startRemoteSubscription((snap) => {
+    if (!snap) return;
+    const revChanged = typeof snap.data_rev === "number" && snap.data_rev !== publicWinnersLastRev;
+    const verChanged = typeof snap.version === "number" && snap.version !== publicWinnersLastVersion;
+    const isFirst = publicWinnersLastRev === null;
+    publicWinnersLastRev = snap.data_rev;
+    publicWinnersLastVersion = snap.version;
+    if (!isFirst && (revChanged || (verChanged && snap.status !== "spinning"))) {
+      loadWinners().catch(() => {});
+    }
+  });
+  publicWinnersPollTimer = setInterval(() => {
+    const el = document.getElementById("publicWinnersMode");
+    if (!el || el.classList.contains("hidden")) {
+      stopPublicWinnersLiveRefresh();
+      return;
+    }
+    loadWinners().catch(() => {});
+  }, 4000);
+}
+
+function stopPublicWinnersLiveRefresh() {
+  if (publicWinnersPollTimer) {
+    clearInterval(publicWinnersPollTimer);
+    publicWinnersPollTimer = null;
+  }
+}
+
+function renderPublicWinnersBoard() {
+  const modeEl = document.getElementById("publicWinnersMode");
+  const listEl = document.getElementById("pwWinnersList");
+  if (!modeEl || !listEl) return;
+
+  const q = (document.getElementById("pwSearch")?.value || "").trim().toLowerCase();
+  const activeAll = (appState.winners || []).filter((w) => w.status !== "absent" && (w.claim_status || "pending") !== "received");
+  const filtered = activeAll.filter((w) => {
+    if (!q) return true;
+    const hay = `${w.full_name || ""} ${w.employee_id || ""} ${w.prize_name || ""} ${w.position || ""} ${w.department || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const totEl = document.getElementById("pwTotalCount");
+  const sCnt = document.getElementById("pwSingleCount");
+  if (totEl) totEl.textContent = String(activeAll.length);
+  if (sCnt) sCnt.textContent = String(filtered.length);
+
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="pw-empty">${escapeHtml(q ? "ไม่พบรายชื่อผู้ได้รับรางวัลที่ตรงกับคำค้นหา" : "ยังไม่มีรายชื่อผู้โชคดี")}</div>`;
+    return;
+  }
+
+  listEl.innerHTML = filtered.map((w) => {
+    const sub = formatPersonSubtitle(w);
+    const emp = w.employee_id ? `รหัส: ${w.employee_id}` : "";
+    const details = [emp, sub].filter(Boolean).join(" • ");
+    const grandTag = w.prize_type === "grand"
+      ? ` <span class="pw-grand-tag">👑 รางวัลใหญ่</span>`
+      : "";
+    const notRecTag = (w.claim_status || "pending") === "not_received"
+      ? ` <span class="pres-not-received-tag">ยังไม่ได้มารับ</span>`
+      : "";
+    return `
+      <div class="pres-side-item">
+        <img src="${escapeHtml(avatarUrl(w.photo_path))}" onerror="this.src='${DEFAULT_AVATAR}'" alt="" />
+        <div style="min-width:0;flex:1;">
+          <div class="pres-side-name">${escapeHtml(w.full_name)}${grandTag}${notRecTag}</div>
+          <div class="pres-side-prize">🎁 ${escapeHtml(w.prize_name)}</div>
+          ${details ? `<div class="pres-side-sub">${escapeHtml(details)}</div>` : ""}
+        </div>
+      </div>`;
+  }).join("");
 }
