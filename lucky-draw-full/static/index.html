@@ -997,8 +997,9 @@
           <input id="remoteDrawCount" type="number" min="1" value="1" />
           <button type="button" class="btn btn-outline btn-sm" onclick="confirmRemoteDrawCount()">✓ ยืนยัน</button>
         </div>
-        <button id="remoteStartBtn" type="button" class="btn btn-gold remote-start-btn" onclick="startRemoteDraw()">
-          🚀 START กดสุ่มรางวัล
+        <button id="remoteStartBtn" type="button" class="remote-start-btn" onclick="startRemoteDraw()" aria-label="START กดสุ่มรางวัล">
+          <span class="rsb-big">START</span>
+          <span class="rsb-sub">กดสุ่มรางวัล</span>
         </button>
         <div id="remoteNoQuotaMsg" class="hidden" style="margin-top:12px;color:#f87171;font-weight:700;font-size:0.9rem;">
           🔒 รางวัลนี้สุ่มครบจำนวนสูงสุดแล้ว — เลือกรางวัลถัดไปด้านล่าง หรือเพิ่มจำนวนได้ที่หลังบ้าน

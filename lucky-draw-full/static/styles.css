@@ -3143,3 +3143,28 @@ body.theme-light-modern .winner-overlay .winner-prize-label {
   text-shadow: none !important;
   -webkit-text-stroke: 0 !important;
 }
+
+/* ==================== PHONE: big round red START button ==================== */
+.remote-start-btn {
+  display: flex !important; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; margin: 18px auto 8px;
+  width: min(72vw, 270px); aspect-ratio: 1 / 1; height: auto !important;
+  border-radius: 50% !important; border: none !important; cursor: pointer;
+  background:
+    radial-gradient(circle at 50% 36%, rgba(255,255,255,.55) 0%, rgba(255,255,255,0) 26%),
+    radial-gradient(circle at 50% 50%, #ff3b3b 0%, #e10d0d 55%, #9d0505 100%) !important;
+  color: #fff !important;
+  box-shadow:
+    0 0 0 10px rgba(255,255,255,.08),
+    0 0 0 16px rgba(180,20,20,.45),
+    0 16px 34px rgba(0,0,0,.55),
+    inset 0 -10px 18px rgba(0,0,0,.35),
+    inset 0 8px 14px rgba(255,255,255,.35) !important;
+  text-shadow: 0 2px 4px rgba(0,0,0,.45);
+  transition: transform .12s, box-shadow .12s, filter .12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.remote-start-btn:active:not(:disabled) { transform: translateY(6px) scale(.98); box-shadow: 0 0 0 10px rgba(255,255,255,.06), 0 0 0 16px rgba(180,20,20,.35), 0 6px 14px rgba(0,0,0,.5), inset 0 -4px 10px rgba(0,0,0,.35), inset 0 6px 10px rgba(255,255,255,.2) !important; }
+.remote-start-btn:disabled { filter: grayscale(.85) brightness(.7); opacity: .55; cursor: not-allowed; }
+.remote-start-btn .rsb-big { font-size: clamp(2rem, 9vw, 2.8rem); font-weight: 900; letter-spacing: .06em; line-height: 1; }
+.remote-start-btn .rsb-sub { font-size: .92rem; font-weight: 700; opacity: .92; }
